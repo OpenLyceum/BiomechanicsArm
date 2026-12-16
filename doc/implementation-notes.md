@@ -2,28 +2,45 @@
 
 For developers. The educator-facing description is [model.md](./model.md).
 
-## Layers
+## Architecture & layers
 
-    PascoProtocol.ts          pure: commands, decoders, USB envelope
-            │
-    TPascoTransport           write(service, characteristic, bytes) + a packet listener
-      ├─ BluetoothPascoTransport   Web Bluetooth
-      └─ UsbPascoTransport         WebUSB
-            │
-    PascoSensorDevice         set-up, streaming, acknowledgements; one SensorSpec per model
-    DemoSensorDevice          simulated arm (demo mode, tests, fuzz)
-            │  TSensorDevice: connect(), start(period, onSample), disconnect()
-    SensorChannel             averaging, zero, reverse, connection state
-            │
-    LabModel                  two channels, recorded points
+`src/main.ts` wires a single screen (`src/lab/LabScreen.ts`). Hardware transport and
+protocol code lives under `src/common/hardware/`, screen model and view code under
+`src/lab/`, and numeric constants / per-module layout settings in
+`src/BiomechanicsArmConstants.ts`.
+
+```
+src/common/hardware/
+  PascoProtocol.ts          pure: commands, decoders, USB envelope
+          │
+  PascoTransport.ts         TPascoTransport: write(service, characteristic, bytes) + packet listener
+    ├─ BluetoothPascoTransport.ts   Web Bluetooth
+    └─ UsbPascoTransport.ts         WebUSB
+          │
+  SensorDevice.ts           PascoSensorDevice (set-up, streaming, acks; one SensorSpec per model)
+  DemoArm.ts                DemoSensorDevice (simulated arm for demo mode, tests, fuzz)
+          │  TSensorDevice: connect(), start(period, onSample), disconnect()
+src/lab/
+  model/SensorChannel.ts    averaging, zero, reverse, connection state
+  model/LabModel.ts         two channels, recorded points, demo arm angle
+  model/dataCsv.ts          DataPoint and pure CSV builder
+  view/LabScreenView.ts     three-column shell, global shortcuts, pdomOrder
+  view/SensorColumn.ts      left column: force/angle SensorPanels, Zero both, hardware note
+  view/SensorPanel.ts       connect buttons, status, readout, Zero, Reverse direction
+  view/ArmDiagramNode.ts    arm schematic
+  view/DataTableNode.ts     fixed-height table with per-row delete buttons
+  view/PointsGraphNode.ts   bamboo scatter plot with autoscaled axes and live marker
+  view/downloadText.ts      browser file download helper for CSV export
+```
 
 Nothing above `TSensorDevice` knows which wire is in use, and nothing above
 `SensorChannel` knows there is a wire at all.
 
-The sim does not use the `pasco-ble` library (OpenPhysics/pascoTS). That library
+The sim does not use the `pasco-ble` library (`OpenPhysics/pascoTS`). That library
 has no USB transport and no periodic-sampling API, and CartCollisions had to pin
 it and reach into private fields to stream. The sensor ids and calibration
-constants here were taken from its `src/datasheets.ts`.
+constants here were transcribed from `OpenPhysics/pascoTS` (its upstream
+`src/datasheets.ts` file, not a file in this repo).
 
 ## PASCO protocol
 
@@ -87,7 +104,7 @@ sensors are not uniform over USB: the Wireless Geiger Counter (PS-3238) is a HID
 device with a different framing (see RadioactivityAndStatistics). So before
 relying on USB:
 
-1. `npm start`, open `/scripts/probe/usb-probe.html`, plug in one sensor.
+1. `npm start`, open `scripts/probe/usb-probe.html` (at `/scripts/probe/usb-probe.html`), plug in one sensor.
 2. Press *1. WebUSB*. If the sensor appears, the page logs its descriptors,
    wakes the bridge and can start a stream; packets logged as `IN 01 04 …` mean
    the transport should work as written.
@@ -99,10 +116,23 @@ The sim offers the USB button wherever WebUSB exists. On Windows, WebUSB can
 only claim a device whose interface is bound to WinUSB; if Windows binds another
 driver, `open()` fails with an access error, which the panel shows.
 
-## View
+## View & lifecycle
 
+- `LabScreenView` (`src/lab/view/LabScreenView.ts`) coordinates three columns:
+  `SensorColumn` (`src/lab/view/SensorColumn.ts`) on the left, arm diagram /
+  demo slider / record button / `DataTableNode` in the center, and
+  `PointsGraphNode` + CSV/clear controls on the right. CSV file download is
+  extracted to `src/lab/view/downloadText.ts`.
 - The ScreenView and everything in it live for the whole sim, so view nodes do
-  not implement `dispose()`. The models do, and are in the leak suite.
+  not implement `dispose()`. `pdomOrder` is set on a wrapper `Node` child rather
+  than directly on `ScreenView`. The models (`SensorChannel`, `LabModel`)
+  implement `dispose()` and are covered by `tests/memory-leak.test.ts`.
+- `SensorChannel.connect()` checks after each `await` that its device is still
+  the channel's active one; if superseded by `disconnect()`, `dispose()`, or a
+  newer attempt, it releases the superseded device without disturbing channel
+  state. `BluetoothPascoTransport` records notification listeners in its
+  teardown list before awaiting `startNotifications()` and cleans them up if
+  starting fails.
 - Sensor samples arrive outside the animation frame and set Properties directly;
   at 20 Hz per sensor this is cheap, and `step()` has nothing to do.
 - Connect listeners are synchronous up to `requestDevice()` so the click still
@@ -114,10 +144,26 @@ driver, `open()` fails with an access error, which the panel shows.
   reading, so the axes do not jump while the arm moves; the live marker is
   clipped to the plot.
 
-## Query parameters
+## Query parameters & preferences
+
+Declared in `src/preferences/biomechanicsArmQueryParameters.ts` (with `demo`
+surfaced in `src/preferences/BiomechanicsArmPreferencesModel.ts`):
 
 | Parameter | Effect |
 |---|---|
-| `?demo` | Start with demo mode on (also a preference) |
+| `?demo` | Start with demo mode on (also a preference in Preferences → Simulation) |
 | `?samplePeriod=50` | Sensor sample period in ms (5 to 1000) |
-| `?showDiagnostics` | Packet counts and raw bytes under each panel; USB bring-up log in the console |
+| `?showDiagnostics` | Enable packet counts and raw bytes under each panel plus USB console logging (`?showDiagnostics` or `?showDiagnostics=true` enables; `?showDiagnostics=false` disables) |
+
+## Testing
+
+- Unit tests (`npm test`, Vitest): `tests/PascoProtocol.test.ts`,
+  `tests/SensorDevice.test.ts`, `tests/SensorChannel.test.ts`,
+  `tests/BluetoothPascoTransport.test.ts`, `tests/LabModel.test.ts`, and
+  `tests/memory-leak.test.ts` (using `tests/helpers/FakeSensorDevice.ts` and
+  `tests/helpers/memoryLeak.ts`).
+- Soak & fuzz: `tests/soak/headless.soak.ts` (`npm run test:soak:headless`),
+  `tests/soak/browser.spec.ts` (`npm run test:soak:browser`), and
+  `tests/fuzz/fuzz.spec.ts` (`npm run test:fuzz`).
+- Architecture & lint plugins: `tests/architecture.node-test.ts` and
+  `tests/biome-plugins.node-test.ts` (`npm run test:architecture`).
