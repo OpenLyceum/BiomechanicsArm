@@ -22,7 +22,6 @@
     "anglePattern": "{{value}}°",
     "noReading": "—",
     "recordPoint": "Record point",
-    "tableFull": "Table full",
     "clearData": "Clear data",
     "downloadCsv": "Download CSV",
     "pointColumn": "#",
