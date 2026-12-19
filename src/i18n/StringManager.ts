@@ -85,13 +85,18 @@ export class StringManager {
   }
 
   /** Visible labels: sensor panels, buttons, table and graph. */
-  public getLabels() {
+  public getLabelStrings() {
     return stringProperties.labels;
   }
 
   /** Accessibility strings for the Lab screen. */
   public getLabA11yStrings() {
     return stringProperties.a11y.lab;
+  }
+
+  /** Accessibility strings for every screen, one group per screen key. */
+  public getA11yStrings() {
+    return stringProperties.a11y;
   }
 
   /**

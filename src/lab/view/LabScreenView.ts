@@ -66,7 +66,7 @@ export class LabScreenView extends ScreenView {
     );
     super(options);
 
-    const labels = StringManager.getInstance().getLabels();
+    const labels = StringManager.getInstance().getLabelStrings();
     const a11y = StringManager.getInstance().getLabA11yStrings();
     const bounds = this.layoutBounds;
 
