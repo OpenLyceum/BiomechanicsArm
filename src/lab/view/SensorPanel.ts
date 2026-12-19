@@ -52,7 +52,7 @@ export class SensorPanel extends BiomechanicsArmPanel {
   public readonly controls: readonly Node[];
 
   public constructor(channel: SensorChannel, options: SensorPanelOptions) {
-    const labels = StringManager.getInstance().getLabels();
+    const labels = StringManager.getInstance().getLabelStrings();
     const innerWidth = options.width - 24;
 
     const isState = (wanted: (typeof ConnectionState)[keyof typeof ConnectionState]) =>

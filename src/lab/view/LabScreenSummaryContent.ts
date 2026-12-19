@@ -17,7 +17,7 @@ import { ConnectionState } from "../model/SensorChannel.js";
 export class LabScreenSummaryContent extends ScreenSummaryContent {
   public constructor(model: LabModel) {
     const a11y = StringManager.getInstance().getLabA11yStrings();
-    const labels = StringManager.getInstance().getLabels();
+    const labels = StringManager.getInstance().getLabelStrings();
 
     // The ScreenView lives for the whole sim, so this DerivedProperty is never disposed.
     const currentDetailsProperty = new DerivedProperty(

@@ -39,7 +39,7 @@ export class SensorColumn extends VBox {
   public readonly zeroBoth: () => void;
 
   public constructor(model: LabModel, options: SensorColumnOptions) {
-    const labels = StringManager.getInstance().getLabels();
+    const labels = StringManager.getInstance().getLabelStrings();
     const a11y = StringManager.getInstance().getLabA11yStrings();
     const showDiagnostics = biomechanicsArmQueryParameters.showDiagnostics;
 

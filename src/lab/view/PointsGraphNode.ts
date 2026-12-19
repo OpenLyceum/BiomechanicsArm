@@ -53,7 +53,7 @@ export class PointsGraphNode extends Node {
     liveVisibleProperty: TReadOnlyProperty<boolean>,
     options: PointsGraphNodeOptions,
   ) {
-    const labels = StringManager.getInstance().getLabels();
+    const labels = StringManager.getInstance().getLabelStrings();
     const { viewWidth, viewHeight } = options;
 
     const chartTransform = new ChartTransform({

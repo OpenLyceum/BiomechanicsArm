@@ -33,7 +33,7 @@ export class DataTableNode extends Node {
   public readonly deleteButtons: readonly Node[];
 
   public constructor(pointsProperty: TReadOnlyProperty<readonly DataPoint[]>, options: DataTableNodeOptions) {
-    const labels = StringManager.getInstance().getLabels();
+    const labels = StringManager.getInstance().getLabelStrings();
     const a11y = StringManager.getInstance().getLabA11yStrings();
     const { width } = options;
     const height = HEADER_HEIGHT + MAX_POINTS * ROW_HEIGHT + 4;
