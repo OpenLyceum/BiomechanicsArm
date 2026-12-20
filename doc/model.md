@@ -1,19 +1,18 @@
-# Model - Biomechanics Arm
+# Biomechanics Arm — Model
 
-This document describes what the simulation measures and how, in terms
-appropriate for an educator. It is the companion to
-[implementation-notes.md](./implementation-notes.md), which targets developers.
+See the [implementation notes](implementation-notes.md) for sensor setup and the checks
+still needed on physical equipment.
 
 ## Overview
 
-The simulation is the measuring instrument for a static-equilibrium lab. A rod
+The **Lab** screen is the measuring instrument for a static-equilibrium lab. A rod
 (the "forearm") pivots on a rotary motion sensor (the "elbow"). A brass cylinder
 sits near the rod's far end, and a horizontal string from the rod's centre hole
 to a force sensor (the "biceps") holds the rod at an angle. Students hold the arm
 at about ten angles, record the string tension and the angle at each, and then
 compare the torque of the string with the torque of the weights in a spreadsheet.
 
-The simulation reports two quantities and nothing derived from them:
+The live readouts show two quantities.
 
 | Quantity | Sensor | Unit shown |
 |---|---|---|
@@ -26,13 +25,14 @@ sensor angle.
 
 ## Readings
 
-Each sensor sends 20 readings a second. The number on screen, and the value
-stored when a point is recorded, is the average of the last ten readings (half a
-second), so the arm must be held still for about half a second before recording.
+The default period is 50 ms (20 samples/s) per channel. Each readout averages
+up to the last ten samples. Allow about half a second at that rate for a
+change in load or angle to fill the window. The two channels update independently.
 
-- **Force** comes from the sensor's factory calibration.
-- **Angle** is counted by the sensor's encoder, 2000 counts per turn (0.18° per
-  count), starting from zero at the moment the sensor connects.
+- Force uses a straight-line conversion through raw codes 32768 (0 N) and
+  5000 (50 N). This is the assumed factory scale.
+- Angle accumulates encoder changes from the start of streaming at 2000 counts
+  per turn (0.18° per count). Display precision does not imply sensor accuracy.
 
 ## Zero and Reverse direction
 
@@ -51,32 +51,47 @@ diagram draws the zero direction as straight down.
 
 ## Recording, graph and export
 
-*Record point* adds the present angle and tension to the table (up to 15 points).
-The graph plots tension against angle; *Swap axes* plots angle against tension.
+With both sensors connected, *Record point* adds the present angle and tension to the table (up to 15 points).
+The graph plots tension against angle. *Swap axes* plots angle against tension.
 Both axes always include zero. A ring on the graph marks the live reading.
 *Download CSV* saves the table, with one more decimal place than is displayed,
 for analysis in a spreadsheet.
 
 ## Demo mode
 
-Demo mode replaces the sensors with a simulated arm, moved by a slider, so the
-sim can be shown or explored with no equipment. The simulated arm uses the
-dimensions in the lab's sample data (rod 29.2 g, cylinder 75.3 g, string 0.165 m
-and cylinder 0.300 m from the pivot, g = 9.8 m/s²) and ideal torque balance about
-the pivot:
+Enable demo mode and choose Demo for each channel. The slider sets the arm's
+angle from hanging, initially 0° and adjustable to 175°. The demo encoder
+uses the same count size as the real channel and measures from the angle at
+which the stream started.
 
-    T · L_T · sin α = (m_C · L_C + m_rod · L_T) · g · cos α
+Write $\alpha$ for the physical angle above horizontal. The horizontal string
+acts at the rod's centre, $L_T=0.165$ m from the pivot. The cylinder sits at
+$L_C=0.300$ m. With $m_{rod}=0.0292$ kg, $m_C=0.0753$ kg and $g=9.8$ m/s²,
+torque balance for a taut string gives
 
-Below the horizontal the string is slack and the tension is zero. The simulated
-force sensor reads 0.12 N with no load until it is zeroed, as a real one does,
-and has a little noise. Real measurements differ from this ideal curve by friction
-in the pivot, a string that is not quite horizontal, and the mass of the
-thumbscrew, which is the point of the lab.
+$$
+T L_T \sin\alpha = (m_C L_C + m_{rod} L_T)g\cos\alpha.
+$$
 
-## Simplifications and limits
+The demo sets tension to zero at and below horizontal. Just above horizontal
+the moment arm approaches zero, so the demo caps the calculated tension at
+50 N. It then adds a 0.12 N offset and Gaussian noise with standard deviation
+0.01 N per sample, before averaging and zero correction.
 
-- The force sensor measures along its own axis; if the string is not in line
-  with the sensor, the reading is low.
-- The angle is relative, not absolute: the sensor does not know which way is
-  down. Everything depends on zeroing with the rod hanging still.
-- Averaging hides fast changes; this is a static lab.
+## Simplifications and assumptions
+
+Zeroing assumes an unloaded force sensor and a still, hanging rod. A misaligned
+string changes the component measured along the sensor axis. The demo neglects
+pivot friction, thumbscrew mass and departures from a horizontal pull. The two
+averages describe a static pose only if the arm stays still. The physical
+sensor conversions still need confirmation with these devices.
+
+## References
+
+- PHY 127, *Biomechanics*, supplies the apparatus and sample dimensions.
+  [Lab model tests](../tests/LabModel.test.ts) compare the ideal calculation
+  with seven angle and tension pairs transcribed from sample measurements
+  (105° to 158°). The source gives no measurement uncertainties. The 25%
+  relative tolerance is a regression check.
+- [PASCO datasheet transcription](../src/common/hardware/PascoProtocol.ts)
+  records the assumed conversions from [pascoTS](https://github.com/OpenPhysics/pascoTS).
