@@ -42,7 +42,7 @@ changing hardware or model code.
 | `src/lab/view/DataTableNode.ts` | Fixed-height table with a delete button per row |
 | `src/lab/view/PointsGraphNode.ts` | bamboo scatter plot with autoscaled axes and a live marker |
 | `src/lab/view/ArmDiagramNode.ts` | Schematic of the arm at the measured angle |
-| `src/preferences/biomechanicsArmQueryParameters.ts` | `?demo`, `?samplePeriod=`, `?showDiagnostics` |
+| `src/preferences/biomechanicsArmQueryParameters.ts` | `?demo`, `?decimalCommaCsv`, `?samplePeriod=`, `?showDiagnostics` |
 | `scripts/probe/usb-probe.html` | Bring-up page for checking a sensor over USB; not part of the sim |
 
 ## Conventions specific to this sim
@@ -52,6 +52,8 @@ changing hardware or model code.
   the CSV). Force is newtons throughout.
 - **Zero then sign.** `value = sign × (mean − zeroOffset)`; keep that order so
   reversing never moves the zero.
+- **Connected is not reading.** Gate anything that uses a reading on
+  `hasFreshReadingProperty`, and the angle also on `zeroedProperty`.
 - **`connect()` never rejects.** Outcomes go to `connectionStateProperty` and
   `errorMessageProperty`. Button listeners that open a device picker must stay
   synchronous up to `requestDevice()`, or the browser drops the user gesture.
@@ -66,8 +68,8 @@ changing hardware or model code.
 
 Every control has an `accessibleName` from the `a11y.lab.controls` strings; the
 screen summary's current-details paragraph is live (both readings and the point
-count); recording, deleting, clearing, zeroing and downloading each add a context
-response. Alt+P records a point and Alt+0 zeroes both sensors from anywhere on
+count); connecting, disconnecting, recording, deleting, clearing, zeroing and
+downloading each add a context response. Alt+P records a point and Alt+0 zeroes both sensors from anywhere on
 the screen (`LabKeyboardHelpContent.ts` holds the `HotkeyData`). Full convention:
 [Baton/ACCESSIBILITY.md](https://github.com/OpenLyceum/Baton/blob/main/ACCESSIBILITY.md).
 
@@ -92,9 +94,12 @@ open PRs that fight the overrides. Revisit when SceneryStack drops or re-pins th
 | `tests/SensorDevice.test.ts` | Set-up sequence, per-channel acknowledgements, disconnect, against a fake transport |
 | `tests/SensorChannel.test.ts` | Averaging, zero, reverse, cancelled picker, failures, dropped link, attempts superseded by Disconnect or dispose |
 | `tests/BluetoothPascoTransport.test.ts` | Notification listeners removed when starting fails or Disconnect lands meanwhile (mocked Web Bluetooth) |
+| `tests/UsbPascoTransport.test.ts` | Bridge wake-up, framing, identity and lost link (mocked WebUSB) |
 | `tests/LabModel.test.ts` | Recording, delete/clear, reset, CSV, demo arm physics, axis helpers |
 | `tests/memory-leak.test.ts` | `SensorChannel` and `LabModel` disposal |
 | `tests/fuzz/fuzz.spec.ts` | Template-owned Playwright fuzz (pointer and keyboard) |
+| `tests/fuzz/demo-fuzz.spec.ts` | The same with `?demo`, so the sensors, table and graph are exercised |
+| `tests/browser/lab-screen.spec.ts` | Focus, announcements, text equivalents and the CSV file (`npx playwright test tests/browser`) |
 
 Real sensors cannot be tested in CI. After any change under
 `src/common/hardware/`, say plainly that it is untested on hardware until someone

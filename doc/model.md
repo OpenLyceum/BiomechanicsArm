@@ -26,8 +26,8 @@ sensor angle.
 ## Readings
 
 The default period is 50 ms (20 samples/s) per channel. Each readout averages
-up to the last ten samples. Allow about half a second at that rate for a
-change in load or angle to fill the window. The two channels update independently.
+the samples of the last half second. Allow that long for a change in load or
+angle to fill the window. A dash replaces the reading while no data arrives. The two channels update independently.
 
 - Force uses a straight-line conversion through raw codes 32768 (0 N) and
   5000 (50 N). This is the assumed factory scale.
@@ -49,13 +49,19 @@ With the angle zeroed at hanging, horizontal is 90° and straight up is 180°, s
 the arm's angle above the horizontal is the sensor angle minus 90°. The arm
 diagram draws the zero direction as straight down.
 
+The panel shows *Zero needed* until its sensor is zeroed. The angle must be
+zeroed again after each reconnection, and after lost data, because the encoder
+only measures changes. The force zero is kept if the same sensor reconnects.
+
 ## Recording, graph and export
 
-With both sensors connected, *Record point* adds the present angle and tension to the table (up to 15 points).
+With both sensors sending readings and the angle zeroed, *Record point* adds the present angle and tension to the table (up to 15 points).
 The graph plots tension against angle. *Swap axes* plots angle against tension.
 Both axes always include zero. A ring on the graph marks the live reading.
 *Download CSV* saves the table, with one more decimal place than is displayed,
-for analysis in a spreadsheet.
+for analysis in a spreadsheet. On a system that writes decimals with a comma,
+turn on *CSV with decimal commas and semicolons* (Preferences → Simulation, or
+`?decimalCommaCsv`) so that Excel opens the file in separate columns.
 
 ## Demo mode
 

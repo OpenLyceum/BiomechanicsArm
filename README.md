@@ -13,7 +13,7 @@ torque lab (static equilibrium, introductory physics), built with
 - Connects to a PASCO Wireless Force Acceleration Sensor (PS-3202) and a Wireless Rotary Motion Sensor (PS-3220) over Web Bluetooth, or over USB where the browser supports WebUSB (Chrome or Edge, on HTTPS or localhost)
 - Large live readouts of string tension (N) and arm angle (degrees)
 - Zero button and Reverse direction for each sensor, plus Zero both sensors
-- Record up to 15 points, delete or clear them, and download them as CSV for a spreadsheet
+- Record up to 15 points, delete or clear them, and download them as CSV for a spreadsheet (optionally with decimal commas and semicolons)
 - Scatter plot of the recorded points with a marker at the live reading, and swappable axes
 - Diagram of the arm at the measured angle, so a wrong sign is obvious
 - Demo mode (`?demo`, or Preferences → Simulation) with a simulated arm and sensors, for trying the lab with no hardware
