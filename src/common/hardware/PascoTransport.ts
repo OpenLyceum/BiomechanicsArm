@@ -19,6 +19,9 @@ export type TransportKindValue = (typeof TransportKind)[keyof typeof TransportKi
 /** Thrown when the user dismisses the browser's device picker. Not a failure. */
 export class DeviceSelectionCancelled extends Error {}
 
+/** Thrown when the device chosen is a different PASCO sensor from the one the panel measures with. */
+export class WrongSensorError extends Error {}
+
 /** Called for every packet the device sends, with the service it came from. */
 export type PacketListener = (serviceId: number, data: Uint8Array) => void;
 
@@ -27,6 +30,9 @@ export interface TPascoTransport {
 
   /** Advertised or product name, or null before a connection exists. */
   readonly name: string | null;
+
+  /** Identifies one physical sensor across connections, or null when the wire cannot tell. */
+  readonly deviceId: string | null;
 
   /** Receives every packet while connected. Set before `connect()`. */
   packetListener: PacketListener | null;

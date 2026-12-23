@@ -49,6 +49,14 @@ export function demoTension(sensorAngle: number): number {
 export class DemoArm {
   /** Sensor angle in radians, from the rod hanging straight down. */
   public angle = 0;
+
+  /** Arm angle from which the simulated encoder counts, as a real one counts from power-up. */
+  public encoderOrigin = 0;
+
+  /** Makes the encoder count from the arm's present position. */
+  public restartEncoder(): void {
+    this.encoderOrigin = this.angle;
+  }
 }
 
 export const DemoQuantity = {
@@ -60,13 +68,12 @@ export type DemoQuantityValue = (typeof DemoQuantity)[keyof typeof DemoQuantity]
 
 export class DemoSensorDevice implements TSensorDevice {
   public readonly diagnostic = "demo";
+  public readonly deviceId = "demo";
   public name: string | null = null;
 
   private readonly arm: DemoArm;
   private readonly quantity: DemoQuantityValue;
   private timer: ReturnType<typeof setInterval> | null = null;
-  /** Arm angle when streaming began: a real encoder counts from there. */
-  private angleAtStart = 0;
 
   public constructor(arm: DemoArm, quantity: DemoQuantityValue) {
     this.arm = arm;
@@ -79,7 +86,9 @@ export class DemoSensorDevice implements TSensorDevice {
   }
 
   public start(periodMs: number, onSample: (value: number) => void): Promise<void> {
-    this.angleAtStart = this.arm.angle;
+    if (this.quantity === DemoQuantity.ANGLE) {
+      this.arm.restartEncoder();
+    }
     // biome-ignore lint/plugin/no-native-timer: async host/hardware delay (not sim step)
     this.timer = setInterval(() => onSample(this.read()), periodMs);
     return Promise.resolve();
@@ -93,7 +102,7 @@ export class DemoSensorDevice implements TSensorDevice {
     // Quantized to whole encoder counts.
     const radiansPerCount = countsToRadians(1);
     return (
-      roundSymmetric((this.arm.angle - this.angleAtStart) / radiansPerCount) *
+      roundSymmetric((this.arm.angle - this.arm.encoderOrigin) / radiansPerCount) *
       ((2 * Math.PI) / ROTARY_COUNTS_PER_REVOLUTION)
     );
   }
@@ -109,5 +118,9 @@ export class DemoSensorDevice implements TSensorDevice {
 
   public onUnexpectedDisconnect(_listener: () => void): void {
     // A simulated sensor never drops its link.
+  }
+
+  public onReferenceLost(_listener: () => void): void {
+    // A simulated sensor never loses a packet.
   }
 }

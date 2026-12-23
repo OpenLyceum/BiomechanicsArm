@@ -7,6 +7,7 @@ import { BIOMECHANICS_ARM_PREFERENCES_NODE_SETTINGS } from "../BiomechanicsArmCo
  * biomechanicsArmQueryParameters).
  */
 
+import type { BooleanProperty, TReadOnlyProperty } from "scenerystack/axon";
 import { Text, VBox } from "scenerystack/scenery";
 import { PhetFont } from "scenerystack/scenery-phet";
 import { Checkbox } from "scenerystack/sun";
@@ -28,24 +29,34 @@ export class BiomechanicsArmPreferencesNode extends VBox {
       fill: BiomechanicsArmColors.controlSurfaceTextColorProperty,
     });
 
-    const demoModeCheckbox = new Checkbox(
-      preferencesModel.demoModeProperty,
-      new Text(prefStrings.demoModeStringProperty, {
-        font: new PhetFont(BIOMECHANICS_ARM_PREFERENCES_NODE_SETTINGS.DEMO_MODE_CHECKBOX_FONT_SIZE),
-        fill: BiomechanicsArmColors.controlSurfaceTextColorProperty,
-      }),
-      {
-        checkboxColor: BiomechanicsArmColors.controlSurfaceTextColorProperty,
-        checkboxColorBackground: BiomechanicsArmColors.controlSurfaceColorProperty,
-        spacing: BIOMECHANICS_ARM_PREFERENCES_NODE_SETTINGS.DEMO_MODE_CHECKBOX_SPACING,
-        ...(tandem && { tandem: tandem.createTandem("demoModeCheckbox") }),
-      },
-    );
+    const checkbox = (property: BooleanProperty, label: TReadOnlyProperty<string>, tandemName: string) =>
+      new Checkbox(
+        property,
+        new Text(label, {
+          font: new PhetFont(BIOMECHANICS_ARM_PREFERENCES_NODE_SETTINGS.CHECKBOX_FONT_SIZE),
+          fill: BiomechanicsArmColors.controlSurfaceTextColorProperty,
+        }),
+        {
+          checkboxColor: BiomechanicsArmColors.controlSurfaceTextColorProperty,
+          checkboxColorBackground: BiomechanicsArmColors.controlSurfaceColorProperty,
+          spacing: BIOMECHANICS_ARM_PREFERENCES_NODE_SETTINGS.CHECKBOX_SPACING,
+          accessibleName: label,
+          ...(tandem && { tandem: tandem.createTandem(tandemName) }),
+        },
+      );
 
     super({
       align: "left",
       spacing: BIOMECHANICS_ARM_PREFERENCES_NODE_SETTINGS.SPACING,
-      children: [header, demoModeCheckbox],
+      children: [
+        header,
+        checkbox(preferencesModel.demoModeProperty, prefStrings.demoModeStringProperty, "demoModeCheckbox"),
+        checkbox(
+          preferencesModel.decimalCommaCsvProperty,
+          prefStrings.decimalCommaCsvStringProperty,
+          "decimalCommaCsvCheckbox",
+        ),
+      ],
     });
   }
 }

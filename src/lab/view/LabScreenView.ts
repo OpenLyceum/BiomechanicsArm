@@ -32,7 +32,6 @@ import {
 import { StringManager } from "../../i18n/StringManager.js";
 import { ANGLE_DECIMALS, dataCsv, FORCE_DECIMALS } from "../model/dataCsv.js";
 import type { LabModel } from "../model/LabModel.js";
-import { ConnectionState } from "../model/SensorChannel.js";
 import { ArmDiagramNode } from "./ArmDiagramNode.js";
 import { DataTableNode } from "./DataTableNode.js";
 import { downloadText } from "./downloadText.js";
@@ -44,6 +43,8 @@ import { SensorColumn } from "./SensorColumn.js";
 type SelfOptions = {
   /** Whether the simulated sensors and the demo slider are offered. */
   demoModeProperty: TReadOnlyProperty<boolean>;
+  /** Whether the CSV uses decimal commas and semicolons. */
+  decimalCommaCsvProperty: TReadOnlyProperty<boolean>;
 };
 
 export type LabScreenViewOptions = SelfOptions & ScreenViewOptions;
@@ -70,10 +71,6 @@ export class LabScreenView extends ScreenView {
     const a11y = StringManager.getInstance().getLabA11yStrings();
     const bounds = this.layoutBounds;
 
-    const bothConnectedProperty = new DerivedProperty(
-      [model.forceChannel.connectionStateProperty, model.angleChannel.connectionStateProperty],
-      (force, angle) => force === ConnectionState.CONNECTED && angle === ConnectionState.CONNECTED,
-    );
     const hasPointsProperty = new DerivedProperty([model.pointsProperty], (points) => points.length > 0);
 
     const pushButton = (
@@ -97,15 +94,14 @@ export class LabScreenView extends ScreenView {
     // ── Left column: sensors ───────────────────────────────────────────────────
     const leftColumn = new SensorColumn(model, {
       demoModeProperty: options.demoModeProperty,
-      onZeroBoth: () => this.addAccessibleContextResponse(a11y.responses.zeroedStringProperty.value),
+      // Queued, so that news of one sensor does not cut off news of the other.
+      announce: (message) => this.addAccessibleContextResponse(message, "queue"),
     });
     leftColumn.left = bounds.minX + MARGIN;
     leftColumn.top = bounds.minY + MARGIN;
 
-    const { forcePanel, anglePanel, zeroBothButton, zeroBoth } = leftColumn;
-
     // ── Centre column: diagram, record, table ──────────────────────────────────
-    const armDiagram = new ArmDiagramNode(model.angleChannel.valueProperty, bothConnectedProperty, {
+    const armDiagram = new ArmDiagramNode(model.angleChannel.valueProperty, model.bothReadingProperty, {
       width: CENTER_WIDTH,
       height: DIAGRAM_HEIGHT,
     });
@@ -162,6 +158,7 @@ export class LabScreenView extends ScreenView {
           StringUtils.fillIn(a11y.responses.pointDeletedPatternStringProperty.value, { number: index + 1 }),
         );
       },
+      onFocusLost: () => recordButton.focus(),
     });
 
     const centerColumn = new VBox({
@@ -180,7 +177,7 @@ export class LabScreenView extends ScreenView {
       model.axesSwappedProperty,
       model.angleDegreesProperty,
       model.forceChannel.valueProperty,
-      bothConnectedProperty,
+      model.bothReadingProperty,
       { viewWidth: graphWidth, viewHeight: LAB_SCREEN_VIEW_SETTINGS.GRAPH_VIEW_HEIGHT },
     );
     graph.x = graphLeft;
@@ -213,6 +210,7 @@ export class LabScreenView extends ScreenView {
             model.pointsProperty.value,
             labels.angleColumnStringProperty.value,
             labels.tensionColumnStringProperty.value,
+            options.decimalCommaCsvProperty.value,
           ),
           `${labels.csvFileNameStringProperty.value}.csv`,
         );
@@ -251,16 +249,14 @@ export class LabScreenView extends ScreenView {
     });
     KeyboardListener.createGlobal(this, {
       keyStringProperties: [...ZERO_BOTH_HOTKEY_DATA.keyStringProperties],
-      fire: zeroBoth,
+      fire: leftColumn.zeroBoth,
     });
 
     // ── Traversal order ────────────────────────────────────────────────────────
     this.addChild(
       new Node({
         pdomOrder: [
-          ...forcePanel.controls,
-          ...anglePanel.controls,
-          zeroBothButton,
+          ...leftColumn.traversalNodes,
           armDiagram,
           demoSlider,
           recordButton,

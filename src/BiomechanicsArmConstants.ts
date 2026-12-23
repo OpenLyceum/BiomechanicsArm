@@ -33,8 +33,14 @@ export const PANEL_CORNER_RADIUS = 6;
 /** Default period of the sensors' own samplers, in ms (20 Hz); `?samplePeriod=` overrides it. */
 export const DEFAULT_SAMPLE_PERIOD_MS = 50;
 
-/** Readings averaged into each displayed and recorded value (0.5 s at the default period). */
-export const AVERAGING_SAMPLES = 10;
+/** Time over which readings are averaged into each displayed and recorded value, ms. */
+export const AVERAGING_TIME_MS = 500;
+
+/** A reading is stale once this many sample periods pass with no sample … */
+export const STALE_SAMPLE_PERIODS = 5;
+
+/** … but never sooner than this, so a brief radio hiccup does not blank the readout, ms. */
+export const MINIMUM_STALE_TIME_MS = 1000;
 
 /** Most points the data table holds; the handout asks for about ten. */
 export const MAX_POINTS = 15;
@@ -227,8 +233,8 @@ export const POINTS_GRAPH_NODE_SETTINGS = {
   TICK_FONT_SIZE: 11,
   /** Axis spans shown before any data: a half turn, and a few newtons. */
   DEFAULT_MAX_ANGLE: 180,
-  /** Axis spans shown before any data: a half turn, and a few newtons. */
-  DEFAULT_MAX_FORCE: 5,
+  /** Tall enough that the live marker stays on the graph down to about 100° on the handout's arm, N. */
+  DEFAULT_MAX_FORCE: 8,
   /** Preferred spacing of the angle axis, degrees. */
   ANGLE_STEP: 30,
   GRID_OPTIONS_LINE_WIDTH: 0.5,
@@ -266,8 +272,8 @@ export const SENSOR_PANEL_SETTINGS = {
 /** Settings for preferences/BiomechanicsArmPreferencesNode.ts. Layout lengths are in px; counts and ratios are dimensionless. */
 export const BIOMECHANICS_ARM_PREFERENCES_NODE_SETTINGS = {
   HEADER_FONT_SIZE: 18,
-  DEMO_MODE_CHECKBOX_FONT_SIZE: 14,
-  DEMO_MODE_CHECKBOX_SPACING: 8,
+  CHECKBOX_FONT_SIZE: 14,
+  CHECKBOX_SPACING: 8,
   SPACING: 12,
 } as const;
 
@@ -275,6 +281,8 @@ BiomechanicsArmNamespace.register("BiomechanicsArmConstants", {
   SCREEN_VIEW_MARGIN,
   PANEL_CORNER_RADIUS,
   DEFAULT_SAMPLE_PERIOD_MS,
-  AVERAGING_SAMPLES,
+  AVERAGING_TIME_MS,
+  STALE_SAMPLE_PERIODS,
+  MINIMUM_STALE_TIME_MS,
   MAX_POINTS,
 });

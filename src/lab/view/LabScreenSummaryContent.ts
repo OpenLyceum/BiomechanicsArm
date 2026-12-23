@@ -12,7 +12,7 @@ import { ScreenSummaryContent } from "scenerystack/sim";
 import { StringManager } from "../../i18n/StringManager.js";
 import { ANGLE_DECIMALS, FORCE_DECIMALS } from "../model/dataCsv.js";
 import type { LabModel } from "../model/LabModel.js";
-import { ConnectionState } from "../model/SensorChannel.js";
+import { ConnectionState, type ConnectionStateValue } from "../model/SensorChannel.js";
 
 export class LabScreenSummaryContent extends ScreenSummaryContent {
   public constructor(model: LabModel) {
@@ -31,19 +31,36 @@ export class LabScreenSummaryContent extends ScreenSummaryContent {
         labels.forcePatternStringProperty,
         labels.anglePatternStringProperty,
         labels.notConnectedStringProperty,
+        labels.waitingForDataStringProperty,
+        model.forceChannel.hasFreshReadingProperty,
+        model.angleChannel.hasFreshReadingProperty,
       ],
-      (force, forceState, angle, angleState, points, pattern, forcePattern, anglePattern, notConnected) =>
-        StringUtils.fillIn(pattern, {
-          force:
-            forceState === ConnectionState.CONNECTED
-              ? StringUtils.fillIn(forcePattern, { value: toFixed(force, FORCE_DECIMALS) })
-              : notConnected,
-          angle:
-            angleState === ConnectionState.CONNECTED
-              ? StringUtils.fillIn(anglePattern, { value: toFixed(angle, ANGLE_DECIMALS) })
-              : notConnected,
+      (
+        force,
+        forceState,
+        angle,
+        angleState,
+        points,
+        pattern,
+        forcePattern,
+        anglePattern,
+        notConnected,
+        waiting,
+        forceFresh,
+        angleFresh,
+      ) => {
+        const noReading = (state: ConnectionStateValue) =>
+          state === ConnectionState.CONNECTED ? waiting : notConnected;
+        return StringUtils.fillIn(pattern, {
+          force: forceFresh
+            ? StringUtils.fillIn(forcePattern, { value: toFixed(force, FORCE_DECIMALS) })
+            : noReading(forceState),
+          angle: angleFresh
+            ? StringUtils.fillIn(anglePattern, { value: toFixed(angle, ANGLE_DECIMALS) })
+            : noReading(angleState),
           count: points.length,
-        }),
+        });
+      },
     );
 
     super({

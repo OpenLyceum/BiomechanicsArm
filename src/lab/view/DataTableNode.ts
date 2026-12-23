@@ -27,11 +27,11 @@ const DELETE_SIZE: number = DATA_TABLE_NODE_SETTINGS.DELETE_SIZE;
 export type DataTableNodeOptions = {
   readonly width: number;
   readonly onDelete: (index: number) => void;
+  /** Called when keyboard focus was on a delete button and no row is left to hold it. */
+  readonly onFocusLost: () => void;
 };
 
 export class DataTableNode extends Node {
-  public readonly deleteButtons: readonly Node[];
-
   public constructor(pointsProperty: TReadOnlyProperty<readonly DataPoint[]>, options: DataTableNodeOptions) {
     const labels = StringManager.getInstance().getLabelStrings();
     const a11y = StringManager.getInstance().getLabA11yStrings();
@@ -47,6 +47,7 @@ export class DataTableNode extends Node {
       cornerRadius: DATA_TABLE_NODE_SETTINGS.BACKGROUND_CORNER_RADIUS,
       fill: BiomechanicsArmColors.chartBackgroundColorProperty,
       stroke: BiomechanicsArmColors.panelBorderColorProperty,
+      accessibleParagraph: a11y.controls.dataTableStringProperty,
     });
 
     const header = (
@@ -73,11 +74,36 @@ export class DataTableNode extends Node {
 
     const rows: Node[] = [];
     const deleteButtons: Node[] = [];
+    // The row's values, for screen readers; a row not in use is hidden, but its text must not be empty.
+    const describeRow = (row: number, patternProperty: TReadOnlyProperty<string>) =>
+      new DerivedProperty([pointsProperty, patternProperty], (points, pattern) => {
+        const point = points[row];
+        return StringUtils.fillIn(pattern, {
+          number: row + 1,
+          angle: point ? toFixed(point.angleDegrees, ANGLE_DECIMALS) : "",
+          force: point ? toFixed(point.forceNewtons, FORCE_DECIMALS) : "",
+        });
+      });
+    const deleteRow = (row: number) => {
+      const hadFocus = deleteButtons[row]?.focused === true;
+      options.onDelete(row);
+      // The rows below move up, so only the last row's button is hidden from under the focus.
+      if (hadFocus && rows[row]?.visible === false) {
+        const nearest = deleteButtons[row - 1];
+        if (nearest) {
+          nearest.focus();
+        } else {
+          options.onFocusLost();
+        }
+      }
+    };
     const cells: { index: Text; angle: Text; force: Text }[] = [];
     for (let i = 0; i < MAX_POINTS; i++) {
       const centerY = HEADER_HEIGHT + 2 + (i + 0.5) * ROW_HEIGHT;
       const cell = () => new Text("", { font: FONT, fill: BiomechanicsArmColors.textColorProperty });
       const index = cell();
+      // Paragraphs go on leaves: a node that is only a paragraph cannot contain the delete button.
+      index.accessibleParagraph = describeRow(i, a11y.controls.pointPatternStringProperty);
       const angle = cell();
       const force = cell();
       const deleteButton = new RectangularPushButton({
@@ -92,14 +118,15 @@ export class DataTableNode extends Node {
         minHeight: DELETE_SIZE,
         touchAreaXDilation: DATA_TABLE_NODE_SETTINGS.DELETE_BUTTON_TOUCH_AREA_X_DILATION,
         touchAreaYDilation: DATA_TABLE_NODE_SETTINGS.DELETE_BUTTON_TOUCH_AREA_Y_DILATION,
-        accessibleName: new DerivedProperty([a11y.controls.deletePointPatternStringProperty], (pattern) =>
-          StringUtils.fillIn(pattern, { number: i + 1 }),
-        ),
-        listener: () => options.onDelete(i),
+        accessibleName: describeRow(i, a11y.controls.deletePointPatternStringProperty),
+        listener: () => deleteRow(i),
       });
       deleteButton.right = width - DATA_TABLE_NODE_SETTINGS.DELETE_BUTTON_RIGHT_INSET;
       deleteButton.centerY = centerY;
-      const row = new Node({ children: [index, angle, force, deleteButton], visible: false });
+      const row = new Node({
+        children: [index, angle, force, deleteButton],
+        visible: false,
+      });
       rows.push(row);
       deleteButtons.push(deleteButton);
       cells.push({ index, angle, force });
@@ -114,7 +141,6 @@ export class DataTableNode extends Node {
         rule,
         ...rows,
       ],
-      accessibleParagraph: a11y.controls.dataTableStringProperty,
     });
 
     pointsProperty.link((points) => {
@@ -141,7 +167,5 @@ export class DataTableNode extends Node {
         cell.force.centerY = centerY;
       }
     });
-
-    this.deleteButtons = deleteButtons;
   }
 }

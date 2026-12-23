@@ -6,7 +6,8 @@
  */
 
 import { DerivedProperty, type TReadOnlyProperty } from "scenerystack/axon";
-import { RichText, Text, VBox } from "scenerystack/scenery";
+import { StringUtils } from "scenerystack/phetcommon";
+import { type Node, RichText, Text, VBox } from "scenerystack/scenery";
 import { PhetFont } from "scenerystack/scenery-phet";
 import { RectangularPushButton } from "scenerystack/sun";
 import BiomechanicsArmColors from "../../BiomechanicsArmColors.js";
@@ -18,7 +19,6 @@ import { StringManager } from "../../i18n/StringManager.js";
 import biomechanicsArmQueryParameters from "../../preferences/biomechanicsArmQueryParameters.js";
 import { ANGLE_DECIMALS, FORCE_DECIMALS } from "../model/dataCsv.js";
 import type { LabModel } from "../model/LabModel.js";
-import { ConnectionState } from "../model/SensorChannel.js";
 import { SensorPanel } from "./SensorPanel.js";
 
 const LEFT_WIDTH: number = LAB_SCREEN_VIEW_SETTINGS.LEFT_WIDTH;
@@ -27,14 +27,13 @@ const FONT = new PhetFont(LAB_SCREEN_VIEW_SETTINGS.FONT_SIZE);
 
 export type SensorColumnOptions = {
   readonly demoModeProperty: TReadOnlyProperty<boolean>;
-  /** Announces that both sensors were zeroed (screen context response). */
-  readonly onZeroBoth: () => void;
+  /** Speaks a message to screen readers (screen context response). */
+  readonly announce: (message: string) => void;
 };
 
 export class SensorColumn extends VBox {
-  public readonly forcePanel: SensorPanel;
-  public readonly anglePanel: SensorPanel;
-  public readonly zeroBothButton: RectangularPushButton;
+  /** Accessible content of the column, in traversal order. */
+  public readonly traversalNodes: readonly Node[];
   /** Shared by the Zero both button and the Alt+0 hotkey. */
   public readonly zeroBoth: () => void;
 
@@ -43,9 +42,9 @@ export class SensorColumn extends VBox {
     const a11y = StringManager.getInstance().getLabA11yStrings();
     const showDiagnostics = biomechanicsArmQueryParameters.showDiagnostics;
 
-    const eitherConnectedProperty = new DerivedProperty(
-      [model.forceChannel.connectionStateProperty, model.angleChannel.connectionStateProperty],
-      (force, angle) => force === ConnectionState.CONNECTED || angle === ConnectionState.CONNECTED,
+    const eitherReadingProperty = new DerivedProperty(
+      [model.forceChannel.hasFreshReadingProperty, model.angleChannel.hasFreshReadingProperty],
+      (force, angle) => force || angle,
     );
 
     const forcePanel = new SensorPanel(model.forceChannel, {
@@ -57,6 +56,7 @@ export class SensorColumn extends VBox {
       demoModeProperty: options.demoModeProperty,
       showDiagnostics,
       width: LEFT_WIDTH,
+      announce: options.announce,
       accessibleNames: {
         bluetooth: a11y.controls.connectForceBluetoothStringProperty,
         usb: a11y.controls.connectForceUsbStringProperty,
@@ -75,6 +75,7 @@ export class SensorColumn extends VBox {
       demoModeProperty: options.demoModeProperty,
       showDiagnostics,
       width: LEFT_WIDTH,
+      announce: options.announce,
       accessibleNames: {
         bluetooth: a11y.controls.connectAngleBluetoothStringProperty,
         usb: a11y.controls.connectAngleUsbStringProperty,
@@ -86,9 +87,14 @@ export class SensorColumn extends VBox {
     });
 
     const zeroBoth = () => {
-      if (eitherConnectedProperty.value) {
-        model.zeroBoth();
-        options.onZeroBoth();
+      const zeroed = model.zeroBoth();
+      if (zeroed.force && zeroed.angle) {
+        options.announce(a11y.responses.zeroedStringProperty.value);
+      } else if (zeroed.force || zeroed.angle) {
+        const sensor = zeroed.force ? labels.forceSensorStringProperty : labels.angleSensorStringProperty;
+        options.announce(
+          StringUtils.fillIn(a11y.responses.sensorZeroedPatternStringProperty.value, { sensor: sensor.value }),
+        );
       }
     };
     const zeroBothButton = new RectangularPushButton({
@@ -100,7 +106,7 @@ export class SensorColumn extends VBox {
       }),
       accessibleName: labels.zeroBothStringProperty,
       accessibleHelpText: a11y.controls.zeroBothHelpStringProperty,
-      enabledProperty: eitherConnectedProperty,
+      enabledProperty: eitherReadingProperty,
       listener: zeroBoth,
       xMargin: LAB_SCREEN_VIEW_SETTINGS.PUSH_BUTTON_X_MARGIN,
       yMargin: LAB_SCREEN_VIEW_SETTINGS.PUSH_BUTTON_Y_MARGIN,
@@ -113,6 +119,7 @@ export class SensorColumn extends VBox {
       fill: BiomechanicsArmColors.warningColorProperty,
       lineWrap: LEFT_WIDTH,
       visible: !hardwareAvailable,
+      accessibleParagraph: labels.hardwareUnavailableStringProperty,
     });
 
     super({
@@ -121,9 +128,7 @@ export class SensorColumn extends VBox {
       children: [forcePanel, anglePanel, zeroBothButton, hardwareNote],
     });
 
-    this.forcePanel = forcePanel;
-    this.anglePanel = anglePanel;
-    this.zeroBothButton = zeroBothButton;
+    this.traversalNodes = [hardwareNote, ...forcePanel.traversalNodes, ...anglePanel.traversalNodes, zeroBothButton];
     this.zeroBoth = zeroBoth;
   }
 }

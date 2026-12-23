@@ -14,6 +14,10 @@
     "notConnected": "No conectado",
     "connecting": "Conectando…",
     "connectionLost": "Conexión perdida",
+    "wrongSensor": "Sensor equivocado: elige el indicado arriba",
+    "waitingForData": "Esperando datos",
+    "zeroNeeded": "Falta poner a cero",
+    "deviceStatusPattern": "{{name}} · {{status}}",
     "hardwareUnavailable": "Los sensores reales requieren Chrome o Edge, en HTTPS o localhost.",
     "zero": "Cero",
     "zeroBoth": "Poner ambos sensores a cero",
@@ -55,9 +59,14 @@
         "zeroAngle": "Poner a cero el ángulo",
         "reverseAngle": "Invertir el sentido de rotación",
         "zeroBothHelp": "Úsalo con la cuerda desenganchada y la varilla colgando en vertical, sin moverse.",
-        "recordPointHelp": "Añade el ángulo y la tensión actuales a la tabla de datos.",
-        "deletePointPattern": "Eliminar el punto {{number}}",
-        "graph": "Gráfica de los puntos registrados",
+        "recordPointHelp": "Añade el ángulo y la tensión actuales a la tabla de datos. Disponible cuando ambos sensores envían lecturas y el ángulo se ha puesto a cero.",
+        "deletePointPattern": "Eliminar el punto {{number}}: {{angle}} grados, {{force}} newtons",
+        "pointPattern": "Punto {{number}}: {{angle}} grados, {{force}} newtons.",
+        "sensorStatusPattern": "{{sensor}}: {{status}}",
+        "graphEmpty": "Gráfica de la tensión en función del ángulo. No hay puntos registrados.",
+        "graphEmptySwapped": "Gráfica del ángulo en función de la tensión. No hay puntos registrados.",
+        "graphPattern": "Gráfica de la tensión en función del ángulo. Puntos: {{count}}. Ángulos de {{minAngle}} a {{maxAngle}} grados, tensiones de {{minForce}} a {{maxForce}} newtons.",
+        "graphSwappedPattern": "Gráfica del ángulo en función de la tensión. Puntos: {{count}}. Tensiones de {{minForce}} a {{maxForce}} newtons, ángulos de {{minAngle}} a {{maxAngle}} grados.",
         "armDiagram": "Diagrama del brazo en el ángulo medido",
         "dataTable": "Tabla de datos",
         "demoAngleHelp": "Mueve el brazo simulado. Cero es colgando en vertical; 90 grados es horizontal."
@@ -67,6 +76,10 @@
         "pointDeletedPattern": "Punto {{number}} eliminado.",
         "dataCleared": "Datos borrados.",
         "zeroed": "Sensores puestos a cero.",
+        "sensorZeroedPattern": "{{sensor}}: puesto a cero.",
+        "sensorConnectedPattern": "{{sensor}}: conectado.",
+        "sensorConnectedZeroNeededPattern": "{{sensor}}: conectado. Falta poner a cero.",
+        "sensorZeroNeededPattern": "{{sensor}}: falta poner a cero.",
         "csvDownloaded": "Archivo CSV descargado."
       },
       "keyboardHelp": {
@@ -78,6 +91,7 @@
   },
   "preferences": {
     "title": "Simulación",
-    "demoMode": "Modo demo (sensores simulados)"
+    "demoMode": "Modo demo (sensores simulados)",
+    "decimalCommaCsv": "CSV con comas decimales y puntos y comas"
   }
 }

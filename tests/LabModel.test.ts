@@ -1,5 +1,5 @@
 import { toRadians } from "scenerystack/dot";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MAX_POINTS } from "../src/BiomechanicsArmConstants.js";
 import { DemoArm, DemoQuantity, DemoSensorDevice, demoTension } from "../src/common/hardware/DemoArm.js";
 import { TransportKind } from "../src/common/hardware/PascoTransport.js";
@@ -18,6 +18,9 @@ const setup = async () => {
   });
   await model.forceChannel.connect(TransportKind.BLUETOOTH);
   await model.angleChannel.connect(TransportKind.BLUETOOTH);
+  force.emit(0);
+  angle.emit(0);
+  model.zeroBoth();
   return { model, force, angle };
 };
 
@@ -28,6 +31,56 @@ describe("LabModel", () => {
     await model.forceChannel.connect(TransportKind.BLUETOOTH);
     expect(model.canRecordProperty.value).toBe(false);
     expect(model.recordPoint()).toBeNull();
+  });
+
+  it("cannot record or zero until both sensors have sent a reading", async () => {
+    const force = new FakeSensorDevice();
+    const angle = new FakeSensorDevice();
+    const model = new LabModel({ createForceDevice: () => force, createAngleDevice: () => angle });
+    await model.forceChannel.connect(TransportKind.BLUETOOTH);
+    await model.angleChannel.connect(TransportKind.BLUETOOTH);
+    expect(model.zeroBoth()).toEqual({ force: false, angle: false });
+    expect(model.recordPoint()).toBeNull();
+    force.emit(0.12);
+    expect(model.zeroBoth()).toEqual({ force: true, angle: false });
+    angle.emit(0);
+    expect(model.recordPoint()).toBeNull(); // the angle has no zero yet
+    model.zeroBoth();
+    expect(model.recordPoint()).not.toBeNull();
+  });
+
+  it("does not record after a dropped angle sensor reconnects until it is zeroed again", async () => {
+    const { model, angle } = await setup();
+    angle.emit(toRadians(135));
+    expect(model.recordPoint()?.angleDegrees).toBeCloseTo(135, 9);
+    angle.drop();
+    expect(model.recordPoint()).toBeNull();
+    await model.angleChannel.connect(TransportKind.BLUETOOTH);
+    expect(model.recordPoint()).toBeNull(); // connected but silent
+    angle.emit(0);
+    expect(model.recordPoint()).toBeNull(); // counting from wherever the arm was
+    model.angleChannel.zero();
+    expect(model.recordPoint()).not.toBeNull();
+  });
+
+  it("keeps the force zero, and goes on recording, when the same force sensor reconnects", async () => {
+    const { model, force } = await setup();
+    force.emit(0.12);
+    model.forceChannel.zero();
+    force.drop();
+    await model.forceChannel.connect(TransportKind.BLUETOOTH);
+    force.emit(1.75);
+    expect(model.recordPoint()?.forceNewtons).toBeCloseTo(1.63, 12);
+  });
+
+  it("stops recording when a stream goes silent", async () => {
+    const { model, force } = await setup();
+    for (let i = 0; i < 3; i++) {
+      model.step(0.5);
+      force.emit(1);
+    }
+    expect(model.forceChannel.hasFreshReadingProperty.value).toBe(true);
+    expect(model.canRecordProperty.value).toBe(false);
   });
 
   it("records the angle in degrees and the tension in newtons", async () => {
@@ -95,7 +148,39 @@ describe("dataCsv", () => {
       "Angle (°)",
       "Tension (N)",
     );
-    expect(csv).toBe('"#","Angle (°)","Tension (N)"\r\n1,170.00,0.230\r\n2,105.04,5.500\r\n');
+    expect(csv).toBe('\uFEFF"#","Angle (°)","Tension (N)"\r\n1,170.00,0.230\r\n2,105.04,5.500\r\n');
+  });
+});
+
+describe("dataCsv for a decimal comma", () => {
+  it("separates the columns with semicolons", () => {
+    const csv = dataCsv([{ angleDegrees: 105.04, forceNewtons: 5.5 }], "Ángulo (°)", "Tensión (N)", true);
+    expect(csv).toBe('\uFEFF"#";"Ángulo (°)";"Tensión (N)"\r\n1;105,04;5,500\r\n');
+  });
+});
+
+describe("Reset All with the demo sensors", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("returns the measured angle to zero along with the arm", async () => {
+    const model = new LabModel();
+    model.demoAngleProperty.value = 135;
+    await model.forceChannel.connect(TransportKind.DEMO);
+    await model.angleChannel.connect(TransportKind.DEMO);
+    vi.advanceTimersByTime(1000);
+    model.reset();
+    expect(model.angleDegreesProperty.value).toBe(0);
+    vi.advanceTimersByTime(1000);
+    expect(model.angleDegreesProperty.value).toBe(0);
+    model.demoAngleProperty.value = 90;
+    vi.advanceTimersByTime(1000);
+    expect(model.angleDegreesProperty.value).toBeCloseTo(90, 9);
+    model.dispose();
   });
 });
 

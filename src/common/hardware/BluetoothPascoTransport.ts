@@ -50,6 +50,10 @@ export class BluetoothPascoTransport implements TPascoTransport {
     return this.device?.name ?? null;
   }
 
+  public get deviceId(): string | null {
+    return this.device?.id ?? null;
+  }
+
   public async connect(namePrefix: string, serviceCount: number): Promise<void> {
     if (!navigator.bluetooth) {
       throw new Error("Web Bluetooth is not available in this browser");

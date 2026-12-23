@@ -39,6 +39,7 @@ onReadyToLaunch(() => {
       tandem: Tandem.ROOT.createTandem("labScreen"),
       backgroundColorProperty: BiomechanicsArmColors.backgroundColorProperty,
       demoModeProperty: simPreferences.demoModeProperty,
+      decimalCommaCsvProperty: simPreferences.decimalCommaCsvProperty,
     }),
   ];
 

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { TransportKind } from "../src/common/hardware/PascoTransport.js";
-import { CONNECTION_LOST, ConnectionState, SensorChannel } from "../src/lab/model/SensorChannel.js";
+import { TransportKind, WrongSensorError } from "../src/common/hardware/PascoTransport.js";
+import { CONNECTION_LOST, ConnectionState, SensorChannel, WRONG_SENSOR } from "../src/lab/model/SensorChannel.js";
 import { FakeSensorDevice } from "./helpers/FakeSensorDevice.js";
 
 /** A fake device whose connect() and start() wait until the test settles them. */
@@ -122,6 +122,174 @@ describe("SensorChannel", () => {
     expect(device.connected).toBe(false);
     expect(channel.connectionStateProperty.value).toBe(ConnectionState.DISCONNECTED);
     expect(channel.deviceNameProperty.value).toBeNull();
+  });
+
+  it("clears the message of an old failure on reset", async () => {
+    const { device, channel } = setup();
+    await channel.connect(TransportKind.BLUETOOTH);
+    device.drop();
+    channel.reset();
+    expect(channel.errorMessageProperty.value).toBeNull();
+  });
+
+  it("reports the wrong sensor as such", async () => {
+    const { device, channel } = setup();
+    device.connect = () => Promise.reject(new WrongSensorError("no"));
+    await channel.connect(TransportKind.USB);
+    expect(channel.errorMessageProperty.value).toBe(WRONG_SENSOR);
+    expect(channel.connectionStateProperty.value).toBe(ConnectionState.DISCONNECTED);
+  });
+
+  it("sets the error before the state, so state listeners can read it", async () => {
+    const { device, channel } = setup();
+    await channel.connect(TransportKind.BLUETOOTH);
+    const seen: (string | null)[] = [];
+    channel.connectionStateProperty.lazyLink(() => seen.push(channel.errorMessageProperty.value));
+    device.drop();
+    expect(seen).toEqual([CONNECTION_LOST]);
+  });
+
+  describe("averaging window", () => {
+    const readingAfterStep = async (periodMs: number, samples: number) => {
+      const device = new FakeSensorDevice();
+      const channel = new SensorChannel(() => device, { periodMs });
+      await channel.connect(TransportKind.BLUETOOTH);
+      for (let i = 0; i < 200; i++) {
+        device.emit(0);
+      }
+      for (let i = 0; i < samples; i++) {
+        device.emit(1);
+      }
+      return channel.valueProperty.value;
+    };
+
+    it("spans half a second whatever the sample period, and at least one sample", async () => {
+      expect(await readingAfterStep(50, 9)).toBeCloseTo(0.9, 12);
+      expect(await readingAfterStep(50, 10)).toBe(1);
+      expect(await readingAfterStep(5, 99)).toBeCloseTo(0.99, 12);
+      expect(await readingAfterStep(5, 100)).toBe(1);
+      expect(await readingAfterStep(1000, 1)).toBe(1);
+    });
+  });
+
+  describe("fresh readings", () => {
+    it("start with the first sample, not with the connection", async () => {
+      const { device, channel } = setup();
+      await channel.connect(TransportKind.BLUETOOTH);
+      expect(channel.hasFreshReadingProperty.value).toBe(false);
+      device.emit(1);
+      expect(channel.hasFreshReadingProperty.value).toBe(true);
+    });
+
+    it("end when the stream stops while the link stays up, and resume with it", async () => {
+      const { device, channel } = setup();
+      await channel.connect(TransportKind.BLUETOOTH);
+      device.emit(1);
+      channel.step(0.5);
+      expect(channel.hasFreshReadingProperty.value).toBe(true);
+      channel.step(0.5);
+      expect(channel.hasFreshReadingProperty.value).toBe(false);
+      expect(channel.isConnected).toBe(true);
+      device.emit(2);
+      expect(channel.hasFreshReadingProperty.value).toBe(true);
+      expect(channel.valueProperty.value).toBe(2);
+    });
+
+    it("wait for several periods of a slow sampler", async () => {
+      const device = new FakeSensorDevice();
+      const channel = new SensorChannel(() => device, { periodMs: 1000 });
+      await channel.connect(TransportKind.BLUETOOTH);
+      device.emit(1);
+      channel.step(4.9);
+      expect(channel.hasFreshReadingProperty.value).toBe(true);
+      channel.step(0.2);
+      expect(channel.hasFreshReadingProperty.value).toBe(false);
+    });
+
+    it("do not carry over to the next connection", async () => {
+      const { device, channel } = setup();
+      await channel.connect(TransportKind.BLUETOOTH);
+      device.emit(2.4);
+      device.drop();
+      expect(channel.hasFreshReadingProperty.value).toBe(false);
+      await channel.connect(TransportKind.BLUETOOTH);
+      expect(channel.hasFreshReadingProperty.value).toBe(false);
+      expect(channel.valueProperty.value).toBe(0);
+    });
+
+    it("are needed to zero", async () => {
+      const { device, channel } = setup();
+      await channel.connect(TransportKind.BLUETOOTH);
+      expect(channel.zero()).toBe(false);
+      expect(channel.zeroedProperty.value).toBe(false);
+      device.emit(0.12);
+      expect(channel.valueProperty.value).toBe(0.12);
+      expect(channel.zero()).toBe(true);
+      expect(channel.zeroedProperty.value).toBe(true);
+    });
+  });
+
+  describe("the zero after a reconnection", () => {
+    const reconnect = async (zeroSurvivesReconnect: boolean, nextDeviceId: string | null = "fake-1") => {
+      const device = new FakeSensorDevice();
+      const channel = new SensorChannel(() => device, { averagingSamples: 1, zeroSurvivesReconnect });
+      await channel.connect(TransportKind.BLUETOOTH);
+      device.emit(0.12);
+      channel.zero();
+      device.drop();
+      device.deviceId = nextDeviceId;
+      await channel.connect(TransportKind.BLUETOOTH);
+      device.emit(1.75);
+      return channel;
+    };
+
+    it("is needed again when it cannot survive", async () => {
+      const channel = await reconnect(false);
+      expect(channel.zeroedProperty.value).toBe(false);
+      expect(channel.valueProperty.value).toBe(1.75);
+    });
+
+    it("is kept for the same sensor when it can", async () => {
+      const channel = await reconnect(true);
+      expect(channel.zeroedProperty.value).toBe(true);
+      expect(channel.valueProperty.value).toBeCloseTo(1.63, 12);
+    });
+
+    it("is not kept for another sensor, or one that cannot be identified", async () => {
+      for (const id of ["fake-2", null]) {
+        const channel = await reconnect(true, id);
+        expect(channel.zeroedProperty.value).toBe(false);
+        expect(channel.valueProperty.value).toBe(1.75);
+      }
+    });
+  });
+
+  it("needs a new zero, and a new average, after lost data", async () => {
+    const { device, channel } = setup(4);
+    await channel.connect(TransportKind.BLUETOOTH);
+    device.emit(1);
+    channel.zero();
+    device.loseReference();
+    device.emit(3);
+    expect(channel.zeroedProperty.value).toBe(false);
+    expect(channel.valueProperty.value).toBe(2);
+  });
+
+  it("does not let a slow disconnect overwrite a newer connection", async () => {
+    const slow = Promise.withResolvers<void>();
+    const devices = [new FakeSensorDevice(), new FakeSensorDevice()];
+    devices[0]!.disconnect = () => slow.promise;
+    let next = 0;
+    const channel = new SensorChannel(() => devices[next++]!, { averagingSamples: 1 });
+    await channel.connect(TransportKind.BLUETOOTH);
+    const disconnecting = channel.disconnect();
+    expect(channel.connectionStateProperty.value).toBe(ConnectionState.DISCONNECTED);
+    await channel.connect(TransportKind.BLUETOOTH);
+    slow.resolve();
+    await disconnecting;
+    expect(channel.connectionStateProperty.value).toBe(ConnectionState.CONNECTED);
+    await channel.disconnect();
+    expect(devices[1]!.connected).toBe(false);
   });
 
   describe("an attempt superseded while pending", () => {

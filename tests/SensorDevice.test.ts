@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { PASCO_CHARACTERISTIC } from "../src/common/hardware/PascoProtocol.js";
-import type { PacketListener, TPascoTransport } from "../src/common/hardware/PascoTransport.js";
+import { type PacketListener, type TPascoTransport, WrongSensorError } from "../src/common/hardware/PascoTransport.js";
 import { FORCE_SENSOR_SPEC, PascoSensorDevice, ROTARY_SENSOR_SPEC } from "../src/common/hardware/SensorDevice.js";
 
 type Write = { serviceId: number; characteristicId: number; packet: number[] };
@@ -8,6 +8,9 @@ type Write = { serviceId: number; characteristicId: number; packet: number[] };
 class FakeTransport implements TPascoTransport {
   public isConnected = false;
   public name: string | null = null;
+  public readonly deviceId = "fake";
+  /** Name the chosen device reports, when it is not the one asked for. */
+  public productName: string | null = null;
   public packetListener: PacketListener | null = null;
   public disconnectListener: (() => void) | null = null;
   public readonly writes: Write[] = [];
@@ -16,7 +19,7 @@ class FakeTransport implements TPascoTransport {
   public connect(namePrefix: string, serviceCount: number): Promise<void> {
     this.connectArguments = [namePrefix, serviceCount];
     this.isConnected = true;
-    this.name = `${namePrefix} 123-456`;
+    this.name = this.productName ?? `${namePrefix} 123-456`;
     return Promise.resolve();
   }
 
@@ -89,6 +92,53 @@ describe("PascoSensorDevice", () => {
     transport.push(0, [0xc0, 0x00, 0x06]); // reply: ignored
     expect(samples).toHaveLength(1);
     expect(samples[0]).toBeCloseTo(50, 10);
+  });
+
+  it("reports lost rotary packets, which shift the angle, but not a sequence that wraps", async () => {
+    const transport = new FakeTransport();
+    const device = new PascoSensorDevice(transport, ROTARY_SENSOR_SPEC);
+    let lost = 0;
+    device.onReferenceLost(() => lost++);
+    await device.connect();
+    await device.start(50, () => undefined);
+    for (const sequence of [30, 31, 0, 1]) {
+      transport.push(1, [sequence, 0x64, 0x00]);
+    }
+    expect(lost).toBe(0);
+    transport.push(1, [3, 0x64, 0x00]);
+    expect(lost).toBe(1);
+    expect(device.diagnostic).toContain("lost 1");
+    transport.push(1, [4, 0x64, 0x00]);
+    expect(lost).toBe(1);
+  });
+
+  it("only counts lost force packets, since each force reading stands alone", async () => {
+    const transport = new FakeTransport();
+    const device = new PascoSensorDevice(transport, FORCE_SENSOR_SPEC);
+    let lost = 0;
+    device.onReferenceLost(() => lost++);
+    await device.connect();
+    await device.start(50, () => undefined);
+    transport.push(1, [0, 0x00, 0x80]);
+    transport.push(1, [5, 0x00, 0x80]);
+    expect(lost).toBe(0);
+    expect(device.diagnostic).toContain("lost 4");
+  });
+
+  it("refuses the lab's other sensor before sending it anything", async () => {
+    for (const productName of ["Rotary Motion 123-456", "PS-3220"]) {
+      const transport = new FakeTransport();
+      transport.productName = productName;
+      await expect(new PascoSensorDevice(transport, FORCE_SENSOR_SPEC).connect()).rejects.toThrow(WrongSensorError);
+      expect(transport.writes).toEqual([]);
+    }
+  });
+
+  it("accepts a product name it does not recognize", async () => {
+    const transport = new FakeTransport();
+    transport.productName = "PASCO Wireless Sensor";
+    await new PascoSensorDevice(transport, FORCE_SENSOR_SPEC).connect();
+    expect(transport.writes).not.toEqual([]);
   });
 
   it("acknowledges every eighth packet on each service", async () => {

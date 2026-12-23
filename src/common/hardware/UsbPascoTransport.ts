@@ -77,6 +77,12 @@ export class UsbPascoTransport implements TPascoTransport {
     return device.productName ?? `PASCO ${device.productId}`;
   }
 
+  /** The product name alone would not tell two sensors of the same model apart. */
+  public get deviceId(): string | null {
+    const device = this.device;
+    return device?.serialNumber ? `${device.productId}:${device.serialNumber}` : null;
+  }
+
   public async connect(_namePrefix: string, _serviceCount: number): Promise<void> {
     if (!navigator.usb) {
       throw new Error("WebUSB is not available in this browser");

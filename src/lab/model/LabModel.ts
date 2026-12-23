@@ -26,14 +26,9 @@ import {
 } from "../../common/hardware/SensorDevice.js";
 import { UsbPascoTransport } from "../../common/hardware/UsbPascoTransport.js";
 import type { DataPoint } from "./dataCsv.js";
-import {
-  ConnectionState,
-  SensorChannel,
-  type SensorChannelOptions,
-  type SensorDeviceFactory,
-} from "./SensorChannel.js";
+import { SensorChannel, type SensorChannelOptions, type SensorDeviceFactory } from "./SensorChannel.js";
 
-export type LabModelOptions = SensorChannelOptions & {
+export type LabModelOptions = Omit<SensorChannelOptions, "zeroSurvivesReconnect"> & {
   /** Log USB bring-up to the console. */
   readonly logUsb?: boolean;
   /** Replaces the real device factories; for tests. */
@@ -54,7 +49,14 @@ export class LabModel implements TModel {
   /** The recorded points, in the order taken. Replaced, never mutated. */
   public readonly pointsProperty = new Property<readonly DataPoint[]>([]);
 
-  /** True when both sensors are live and the table has room. */
+  /** True while both sensors are delivering readings. */
+  public readonly bothReadingProperty: TReadOnlyProperty<boolean>;
+
+  /**
+   * True when both sensors are delivering readings, the table has room, and the
+   * angle has a zero: without one, the angle is only relative to wherever the
+   * arm was when the sensor connected.
+   */
   public readonly canRecordProperty: TReadOnlyProperty<boolean>;
 
   /** Graph orientation: tension against angle (false) or, swapped, angle against tension. */
@@ -79,19 +81,24 @@ export class LabModel implements TModel {
 
     this.forceChannel = new SensorChannel(
       options?.createForceDevice ?? factory(FORCE_SENSOR_SPEC, DemoQuantity.FORCE),
-      options,
+      // The force scale is absolute, so a zero found once still holds for the same sensor.
+      { ...options, zeroSurvivesReconnect: true },
     );
     this.angleChannel = new SensorChannel(
       options?.createAngleDevice ?? factory(ROTARY_SENSOR_SPEC, DemoQuantity.ANGLE),
-      options,
+      // The encoder counts from wherever the arm is when streaming starts.
+      { ...options, zeroSurvivesReconnect: false },
     );
 
     this.angleDegreesProperty = new DerivedProperty([this.angleChannel.valueProperty], (angle) => toDegrees(angle));
 
+    this.bothReadingProperty = new DerivedProperty(
+      [this.forceChannel.hasFreshReadingProperty, this.angleChannel.hasFreshReadingProperty],
+      (force, angle) => force && angle,
+    );
     this.canRecordProperty = new DerivedProperty(
-      [this.forceChannel.connectionStateProperty, this.angleChannel.connectionStateProperty, this.pointsProperty],
-      (force, angle, points) =>
-        force === ConnectionState.CONNECTED && angle === ConnectionState.CONNECTED && points.length < MAX_POINTS,
+      [this.bothReadingProperty, this.angleChannel.zeroedProperty, this.pointsProperty],
+      (bothReading, angleZeroed, points) => bothReading && angleZeroed && points.length < MAX_POINTS,
     );
 
     this.demoAngleProperty.link((degrees) => {
@@ -120,27 +127,39 @@ export class LabModel implements TModel {
     this.pointsProperty.value = [];
   }
 
-  /** The handout's step: string unhooked, rod hanging still, both sensors set to zero. */
-  public zeroBoth(): void {
-    this.forceChannel.zero();
-    this.angleChannel.zero();
+  /**
+   * The handout's step: string unhooked, rod hanging still, both sensors set to zero.
+   * Returns which of them had a reading to zero.
+   */
+  public zeroBoth(): { readonly force: boolean; readonly angle: boolean } {
+    return { force: this.forceChannel.zero(), angle: this.angleChannel.zero() };
   }
 
   /** Reset All: clears the data, the zeros and the settings; connections are kept. */
   public reset(): void {
     this.clearPoints();
-    this.forceChannel.reset();
-    this.angleChannel.reset();
     this.axesSwappedProperty.reset();
+    // The arm goes back to hanging first, so the simulated encoder restarts from there.
     this.demoAngleProperty.reset();
+    this.demoArm.restartEncoder();
+    for (const channel of [this.forceChannel, this.angleChannel]) {
+      channel.reset();
+      if (channel.transportKindProperty.value === TransportKind.DEMO) {
+        // Readings averaged so far belong to the arm's old position.
+        channel.discardReadings();
+      }
+    }
   }
 
-  public step(_dt: number): void {
-    // Readings arrive from the sensors on their own clocks; nothing to integrate.
+  /** Readings arrive on the sensors' own clocks; this only notices when they stop. */
+  public step(dt: number): void {
+    this.forceChannel.step(dt);
+    this.angleChannel.step(dt);
   }
 
   public dispose(): void {
     this.canRecordProperty.dispose();
+    this.bothReadingProperty.dispose();
     this.angleDegreesProperty.dispose();
     this.forceChannel.dispose();
     this.angleChannel.dispose();

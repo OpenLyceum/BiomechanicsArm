@@ -14,6 +14,10 @@
     "notConnected": "Not connected",
     "connecting": "Connecting…",
     "connectionLost": "Connection lost",
+    "wrongSensor": "Wrong sensor: choose the one named above",
+    "waitingForData": "Waiting for data",
+    "zeroNeeded": "Zero needed",
+    "deviceStatusPattern": "{{name}} · {{status}}",
     "hardwareUnavailable": "Real sensors need Chrome or Edge, on HTTPS or localhost.",
     "zero": "Zero",
     "zeroBoth": "Zero both sensors",
@@ -55,9 +59,14 @@
         "zeroAngle": "Zero angle",
         "reverseAngle": "Reverse direction of rotation",
         "zeroBothHelp": "Use with the string unhooked and the rod hanging straight down, not moving.",
-        "recordPointHelp": "Adds the current angle and tension to the data table.",
-        "deletePointPattern": "Delete point {{number}}",
-        "graph": "Graph of the recorded points",
+        "recordPointHelp": "Adds the current angle and tension to the data table. Available once both sensors are sending readings and the angle has been zeroed.",
+        "deletePointPattern": "Delete point {{number}}: {{angle}} degrees, {{force}} newtons",
+        "pointPattern": "Point {{number}}: {{angle}} degrees, {{force}} newtons.",
+        "sensorStatusPattern": "{{sensor}}: {{status}}",
+        "graphEmpty": "Graph of tension against angle. No points recorded.",
+        "graphEmptySwapped": "Graph of angle against tension. No points recorded.",
+        "graphPattern": "Graph of tension against angle. Points: {{count}}. Angles from {{minAngle}} to {{maxAngle}} degrees, tensions from {{minForce}} to {{maxForce}} newtons.",
+        "graphSwappedPattern": "Graph of angle against tension. Points: {{count}}. Tensions from {{minForce}} to {{maxForce}} newtons, angles from {{minAngle}} to {{maxAngle}} degrees.",
         "armDiagram": "Diagram of the arm at the measured angle",
         "dataTable": "Data table",
         "demoAngleHelp": "Moves the simulated arm. Zero is hanging straight down; 90 degrees is horizontal."
@@ -67,6 +76,10 @@
         "pointDeletedPattern": "Point {{number}} deleted.",
         "dataCleared": "Data cleared.",
         "zeroed": "Sensors zeroed.",
+        "sensorZeroedPattern": "{{sensor}}: zeroed.",
+        "sensorConnectedPattern": "{{sensor}}: connected.",
+        "sensorConnectedZeroNeededPattern": "{{sensor}}: connected. Zero needed.",
+        "sensorZeroNeededPattern": "{{sensor}}: zero needed.",
         "csvDownloaded": "CSV file downloaded."
       },
       "keyboardHelp": {
@@ -78,6 +91,7 @@
   },
   "preferences": {
     "title": "Simulation",
-    "demoMode": "Demo mode (simulated sensors)"
+    "demoMode": "Demo mode (simulated sensors)",
+    "decimalCommaCsv": "CSV with decimal commas and semicolons"
   }
 }

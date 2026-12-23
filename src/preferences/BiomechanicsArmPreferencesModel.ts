@@ -6,7 +6,8 @@
  * corresponding query parameter in biomechanicsArmQueryParameters.
  *
  * Demo mode offers simulated sensors on a simulated arm, so the sim can be
- * explored (or demonstrated) with no hardware.
+ * explored (or demonstrated) with no hardware. The CSV preference suits spreadsheets
+ * on systems that write decimals with a comma.
  */
 
 import { BooleanProperty } from "scenerystack/axon";
@@ -18,15 +19,23 @@ export class BiomechanicsArmPreferencesModel {
   /** Offer the simulated sensors; initial value comes from the `demo` query parameter. */
   public readonly demoModeProperty: BooleanProperty;
 
+  /** Decimal commas and semicolons in the CSV; initial value from the `decimalCommaCsv` query parameter. */
+  public readonly decimalCommaCsvProperty: BooleanProperty;
+
   public constructor(tandem?: Tandem) {
     this.demoModeProperty = new BooleanProperty(
       biomechanicsArmQueryParameters.demo,
       tandem ? { tandem: tandem.createTandem("demoModeProperty") } : undefined,
     );
+    this.decimalCommaCsvProperty = new BooleanProperty(
+      biomechanicsArmQueryParameters.decimalCommaCsv,
+      tandem ? { tandem: tandem.createTandem("decimalCommaCsvProperty") } : undefined,
+    );
   }
 
   public reset(): void {
     this.demoModeProperty.reset();
+    this.decimalCommaCsvProperty.reset();
   }
 }
 

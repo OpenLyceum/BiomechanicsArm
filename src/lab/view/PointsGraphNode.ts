@@ -7,10 +7,11 @@ import { POINTS_GRAPH_NODE_SETTINGS } from "../../BiomechanicsArmConstants.js";
  * question). A ring marks the live reading, so the student can see where the
  * next point will land before recording it.
  *
- * Both axes always include zero and grow to fit the data.
+ * Both axes always include zero and grow to fit the data. Screen readers get the
+ * number of points and the ranges they span.
  */
 
-import { Multilink, type TReadOnlyProperty } from "scenerystack/axon";
+import { DerivedProperty, Multilink, type TReadOnlyProperty } from "scenerystack/axon";
 import {
   ChartRectangle,
   ChartTransform,
@@ -22,11 +23,12 @@ import {
 import { Range, toFixed, Vector2 } from "scenerystack/dot";
 import { Shape } from "scenerystack/kite";
 import { Orientation } from "scenerystack/phet-core";
+import { StringUtils } from "scenerystack/phetcommon";
 import { Circle, Node, Text } from "scenerystack/scenery";
 import { PhetFont } from "scenerystack/scenery-phet";
 import BiomechanicsArmColors from "../../BiomechanicsArmColors.js";
 import { StringManager } from "../../i18n/StringManager.js";
-import type { DataPoint } from "../model/dataCsv.js";
+import { ANGLE_DECIMALS, type DataPoint, FORCE_DECIMALS } from "../model/dataCsv.js";
 import { axisRange, decimalsFor } from "./formatting.js";
 
 const LABEL_FONT = new PhetFont(POINTS_GRAPH_NODE_SETTINGS.LABEL_FONT_SIZE);
@@ -107,9 +109,35 @@ export class PointsGraphNode extends Node {
     const xLabel = new Text("", { font: LABEL_FONT, maxWidth: viewWidth });
     const yLabel = new Text("", { font: LABEL_FONT, maxWidth: viewHeight, rotation: -Math.PI / 2 });
 
+    const graphStrings = StringManager.getInstance().getLabA11yStrings().controls;
+    const descriptionProperty = new DerivedProperty(
+      [
+        pointsProperty,
+        axesSwappedProperty,
+        graphStrings.graphEmptyStringProperty,
+        graphStrings.graphEmptySwappedStringProperty,
+        graphStrings.graphPatternStringProperty,
+        graphStrings.graphSwappedPatternStringProperty,
+      ],
+      (points, swapped, empty, emptySwapped, pattern, swappedPattern) => {
+        if (points.length === 0) {
+          return swapped ? emptySwapped : empty;
+        }
+        const angles = points.map((point) => point.angleDegrees);
+        const forces = points.map((point) => point.forceNewtons);
+        return StringUtils.fillIn(swapped ? swappedPattern : pattern, {
+          count: points.length,
+          minAngle: toFixed(Math.min(...angles), ANGLE_DECIMALS),
+          maxAngle: toFixed(Math.max(...angles), ANGLE_DECIMALS),
+          minForce: toFixed(Math.min(...forces), FORCE_DECIMALS),
+          maxForce: toFixed(Math.max(...forces), FORCE_DECIMALS),
+        });
+      },
+    );
+
     super({
       children: [chartRectangle, xGrid, yGrid, xTicks, yTicks, xTickLabels, yTickLabels, plotLayer, xLabel, yLabel],
-      accessibleParagraph: StringManager.getInstance().getLabA11yStrings().controls.graphStringProperty,
+      accessibleParagraph: descriptionProperty,
     });
 
     // ── Axes and data ──────────────────────────────────────────────────────────

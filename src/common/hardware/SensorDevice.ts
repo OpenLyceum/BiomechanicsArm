@@ -16,6 +16,7 @@ import {
   decodeForceSamples,
   isStreamPacket,
   keepaliveCommand,
+  missedPackets,
   PASCO_CHARACTERISTIC,
   PASCO_DEVICE_SERVICE_ID,
   ROTARY_MOTION_START_COMMAND,
@@ -25,11 +26,14 @@ import {
   stopSamplingCommand,
   streamAckCommand,
 } from "./PascoProtocol.js";
-import type { TPascoTransport } from "./PascoTransport.js";
+import { type TPascoTransport, WrongSensorError } from "./PascoTransport.js";
 
 export interface TSensorDevice {
   /** Advertised name, or null before a connection exists. */
   readonly name: string | null;
+
+  /** Identifies one physical sensor across connections, or null when that is unknown. */
+  readonly deviceId: string | null;
 
   /** Packet counts and the like, for `?showDiagnostics`. */
   readonly diagnostic: string;
@@ -45,18 +49,25 @@ export interface TSensorDevice {
 
   /** Registers a listener for the link dropping on its own. */
   onUnexpectedDisconnect(listener: () => void): void;
+
+  /** Registers a listener for lost data that leaves every later reading offset by an unknown amount. */
+  onReferenceLost(listener: () => void): void;
 }
 
 /** What distinguishes one sensor model from another. */
 export type SensorSpec = {
   /** Prefix of the name the sensor advertises over Bluetooth. */
   readonly namePrefix: string;
+  /** Digits of the PASCO model number, which a USB product name may carry instead. */
+  readonly modelNumber: string;
   /** Channels the device samples; all must be given a period and acknowledged. */
   readonly channelCount: number;
   /** Channel whose samples are the quantity wanted. */
   readonly dataChannel: number;
   /** Sent to the device service after connecting, before sampling. */
   readonly startCommand?: readonly number[];
+  /** True when samples add up changes, so that a lost packet shifts every later reading. */
+  readonly accumulates: boolean;
   /** Builds a decoder for one streaming session; it may keep a running total. */
   readonly createDecoder: () => (data: Uint8Array) => number[];
 };
@@ -64,17 +75,21 @@ export type SensorSpec = {
 /** Wireless Force Acceleration Sensor PS-3202: force in newtons. */
 export const FORCE_SENSOR_SPEC: SensorSpec = {
   namePrefix: "Force Accel",
+  modelNumber: "3202",
   channelCount: 3,
   dataChannel: 0,
+  accumulates: false,
   createDecoder: () => decodeForceSamples,
 };
 
 /** Wireless Rotary Motion Sensor PS-3220: angle in radians since streaming began. */
 export const ROTARY_SENSOR_SPEC: SensorSpec = {
   namePrefix: "Rotary Motion",
+  modelNumber: "3220",
   channelCount: 1,
   dataChannel: 0,
   startCommand: ROTARY_MOTION_START_COMMAND,
+  accumulates: true,
   createDecoder: () => {
     let counts = 0;
     return (data) =>
@@ -85,13 +100,31 @@ export const ROTARY_SENSOR_SPEC: SensorSpec = {
   },
 };
 
+const matchesSpec = (name: string, spec: SensorSpec): boolean =>
+  name.toLowerCase().includes(spec.namePrefix.toLowerCase()) || name.includes(spec.modelNumber);
+
+/**
+ * True when the name identifies the lab's other sensor. The Bluetooth picker
+ * filters by name but the USB one lists every PASCO device, and force and angle
+ * packets cannot be told apart. The USB product names of these sensors are not
+ * confirmed, so a name that matches neither is let through.
+ */
+function isOtherSensor(name: string, spec: SensorSpec): boolean {
+  return (
+    !matchesSpec(name, spec) &&
+    [FORCE_SENSOR_SPEC, ROTARY_SENSOR_SPEC].some((other) => other !== spec && matchesSpec(name, other))
+  );
+}
+
 export class PascoSensorDevice implements TSensorDevice {
   private readonly transport: TPascoTransport;
   private readonly spec: SensorSpec;
   private readonly disconnectListeners: (() => void)[] = [];
+  private readonly referenceLostListeners: (() => void)[] = [];
   private sampling = false;
   private packets = 0;
   private otherPackets = 0;
+  private lostPackets = 0;
   private lastPacket = "";
 
   public constructor(transport: TPascoTransport, spec: SensorSpec) {
@@ -109,14 +142,22 @@ export class PascoSensorDevice implements TSensorDevice {
     return this.transport.name;
   }
 
+  public get deviceId(): string | null {
+    return this.transport.deviceId;
+  }
+
   public get diagnostic(): string {
-    return `packets ${this.packets} · other ${this.otherPackets} · last ${this.lastPacket}`;
+    return `packets ${this.packets} · lost ${this.lostPackets} · other ${this.otherPackets} · last ${this.lastPacket}`;
   }
 
   public async connect(): Promise<void> {
     this.transport.packetListener = null;
     // +1 for the device service.
     await this.transport.connect(this.spec.namePrefix, this.spec.channelCount + 1);
+    const name = this.transport.name;
+    if (name !== null && isOtherSensor(name, this.spec)) {
+      throw new WrongSensorError(`Expected a ${this.spec.namePrefix} sensor but found ${name}`);
+    }
     await this.command(PASCO_DEVICE_SERVICE_ID, keepaliveCommand());
     if (this.spec.startCommand) {
       await this.command(PASCO_DEVICE_SERVICE_ID, this.spec.startCommand);
@@ -130,6 +171,8 @@ export class PascoSensorDevice implements TSensorDevice {
     const packetsSinceAck = new Map<number, number>();
     this.packets = 0;
     this.otherPackets = 0;
+    this.lostPackets = 0;
+    let previousSequence: number | null = null;
 
     this.transport.packetListener = (serviceId, data) => {
       if (serviceId === PASCO_DEVICE_SERVICE_ID || !isStreamPacket(data)) {
@@ -148,6 +191,17 @@ export class PascoSensorDevice implements TSensorDevice {
       }
       if (serviceId === dataService) {
         this.packets++;
+        const sequence = data[0] ?? 0;
+        const missed = previousSequence === null ? 0 : missedPackets(previousSequence, sequence);
+        previousSequence = sequence;
+        if (missed > 0) {
+          this.lostPackets += missed;
+          if (this.spec.accumulates) {
+            for (const listener of this.referenceLostListeners) {
+              listener();
+            }
+          }
+        }
         this.lastPacket = Array.from(data, (byte) => byte.toString(16).padStart(2, "0")).join(" ");
         for (const value of decode(data)) {
           onSample(value);
@@ -175,6 +229,10 @@ export class PascoSensorDevice implements TSensorDevice {
 
   public onUnexpectedDisconnect(listener: () => void): void {
     this.disconnectListeners.push(listener);
+  }
+
+  public onReferenceLost(listener: () => void): void {
+    this.referenceLostListeners.push(listener);
   }
 
   private command(serviceId: number, packet: readonly number[]): Promise<void> {

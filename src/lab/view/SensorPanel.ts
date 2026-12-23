@@ -19,7 +19,7 @@ import { BiomechanicsArmPanel } from "../../common/BiomechanicsArmPanel.js";
 import { TransportKind, type TransportKindValue } from "../../common/hardware/PascoTransport.js";
 import { isTransportAvailable } from "../../common/hardware/transportSupport.js";
 import { StringManager } from "../../i18n/StringManager.js";
-import { CONNECTION_LOST, ConnectionState, type SensorChannel } from "../model/SensorChannel.js";
+import { CONNECTION_LOST, ConnectionState, type SensorChannel, WRONG_SENSOR } from "../model/SensorChannel.js";
 
 const FONT = new PhetFont(SENSOR_PANEL_SETTINGS.FONT_SIZE);
 const BUTTON_FONT = new PhetFont({ size: SENSOR_PANEL_SETTINGS.BUTTON_FONT_SIZE, weight: "bold" });
@@ -37,6 +37,8 @@ export type SensorPanelOptions = {
   readonly demoModeProperty: TReadOnlyProperty<boolean>;
   readonly showDiagnostics: boolean;
   readonly width: number;
+  /** Speaks a message to screen readers. */
+  readonly announce: (message: string) => void;
   readonly accessibleNames: {
     readonly bluetooth: TReadOnlyProperty<string>;
     readonly usb: TReadOnlyProperty<string>;
@@ -48,47 +50,91 @@ export type SensorPanelOptions = {
 };
 
 export class SensorPanel extends BiomechanicsArmPanel {
-  /** Interactive nodes, in traversal order. */
-  public readonly controls: readonly Node[];
+  /** The status paragraph and the interactive nodes, in traversal order. */
+  public readonly traversalNodes: readonly Node[];
 
   public constructor(channel: SensorChannel, options: SensorPanelOptions) {
     const labels = StringManager.getInstance().getLabelStrings();
+    const a11y = StringManager.getInstance().getLabA11yStrings();
     const innerWidth = options.width - 24;
+
+    // A connection button that has focus when the state changes may be about to hide. Linked
+    // before the buttons' visibility is derived from the state, so that it runs first.
+    const connectionButtons: Node[] = [];
+    let focusedButton: Node | undefined;
+    channel.connectionStateProperty.lazyLink(() => {
+      focusedButton = connectionButtons.find((button) => button.focused);
+    });
 
     const isState = (wanted: (typeof ConnectionState)[keyof typeof ConnectionState]) =>
       new DerivedProperty([channel.connectionStateProperty], (state) => state === wanted);
     const disconnectedProperty = isState(ConnectionState.DISCONNECTED);
-    const connectedProperty = isState(ConnectionState.CONNECTED);
 
-    // ── Status line: device name, state, or the last error ─────────────────────
+    // ── Status line: device name and what it still needs, state, or the last error ─
     const statusProperty = new DerivedProperty(
       [
         channel.connectionStateProperty,
         channel.deviceNameProperty,
         channel.errorMessageProperty,
+        channel.hasFreshReadingProperty,
+        channel.zeroedProperty,
         labels.notConnectedStringProperty,
         labels.connectingStringProperty,
         labels.connectionLostStringProperty,
+        labels.wrongSensorStringProperty,
+        labels.waitingForDataStringProperty,
+        labels.zeroNeededStringProperty,
+        labels.deviceStatusPatternStringProperty,
       ],
-      (state, name, error, notConnected, connecting, lost) => {
+      (
+        state,
+        name,
+        error,
+        fresh,
+        zeroed,
+        notConnected,
+        connecting,
+        lost,
+        wrongSensor,
+        waiting,
+        zeroNeeded,
+        pattern,
+      ) => {
         if (state === ConnectionState.CONNECTED) {
-          return name ?? "";
+          const need = fresh ? (zeroed ? null : zeroNeeded) : waiting;
+          return need === null ? (name ?? "") : StringUtils.fillIn(pattern, { name: name ?? "", status: need });
         }
         if (state === ConnectionState.CONNECTING) {
           return connecting;
         }
-        return error === null ? notConnected : error === CONNECTION_LOST ? lost : error;
+        if (error === null) {
+          return notConnected;
+        }
+        return error === CONNECTION_LOST ? lost : error === WRONG_SENSOR ? wrongSensor : error;
       },
     );
     const statusFillProperty = new DerivedProperty(
       [
         channel.connectionStateProperty,
         channel.errorMessageProperty,
+        channel.zeroedProperty,
         BiomechanicsArmColors.textColorProperty,
         BiomechanicsArmColors.warningColorProperty,
       ],
-      (state, error, text, warning) => (state === ConnectionState.DISCONNECTED && error !== null ? warning : text),
+      (state, error, zeroed, text, warning) =>
+        (state === ConnectionState.DISCONNECTED && error !== null) || (state === ConnectionState.CONNECTED && !zeroed)
+          ? warning
+          : text,
     );
+    const statusText = new Text(statusProperty, {
+      font: FONT,
+      fill: statusFillProperty,
+      maxWidth: innerWidth,
+      accessibleParagraph: new DerivedProperty(
+        [a11y.controls.sensorStatusPatternStringProperty, options.title, statusProperty],
+        (pattern, sensor, status) => StringUtils.fillIn(pattern, { sensor, status }),
+      ),
+    });
 
     // ── Connection buttons ─────────────────────────────────────────────────────
     const textButton = (
@@ -149,11 +195,51 @@ export class SensorPanel extends BiomechanicsArmPanel {
       innerWidth - 20,
     );
 
+    connectionButtons.push(bluetoothButton, usbButton, demoButton, disconnectButton);
+    channel.connectionStateProperty.lazyLink(() => {
+      if (focusedButton && !focusedButton.visible) {
+        // Disconnect takes over from a connect button, and the button last used from Disconnect.
+        const connectButtons = [bluetoothButton, usbButton, demoButton];
+        const lastUsed = { bluetooth: bluetoothButton, usb: usbButton, demo: demoButton }[
+          channel.transportKindProperty.value ?? TransportKind.BLUETOOTH
+        ];
+        [disconnectButton, lastUsed, ...connectButtons].find((button) => button.visible)?.focus();
+      }
+      focusedButton = undefined;
+    });
+
+    // ── Announcements ──────────────────────────────────────────────────────────
+    const announce = (pattern: TReadOnlyProperty<string>) =>
+      options.announce(
+        StringUtils.fillIn(pattern.value, { sensor: options.title.value, status: statusProperty.value }),
+      );
+    channel.connectionStateProperty.lazyLink((state) => {
+      if (state === ConnectionState.CONNECTED) {
+        announce(
+          channel.zeroedProperty.value
+            ? a11y.responses.sensorConnectedPatternStringProperty
+            : a11y.responses.sensorConnectedZeroNeededPatternStringProperty,
+        );
+      } else if (state === ConnectionState.DISCONNECTED) {
+        announce(a11y.controls.sensorStatusPatternStringProperty);
+      }
+    });
+    channel.zeroedProperty.lazyLink((zeroed) => {
+      if (!zeroed && channel.isConnected) {
+        announce(a11y.responses.sensorZeroNeededPatternStringProperty);
+      }
+    });
+
     // ── Live reading ───────────────────────────────────────────────────────────
     const readoutProperty = new DerivedProperty(
-      [options.displayValueProperty, connectedProperty, options.valuePattern, labels.noReadingStringProperty],
-      (value, connected, pattern, none) =>
-        connected ? StringUtils.fillIn(pattern, { value: toFixed(value, options.decimals) }) : none,
+      [
+        options.displayValueProperty,
+        channel.hasFreshReadingProperty,
+        options.valuePattern,
+        labels.noReadingStringProperty,
+      ],
+      (value, fresh, pattern, none) =>
+        fresh ? StringUtils.fillIn(pattern, { value: toFixed(value, options.decimals) }) : none,
     );
     const readoutBackground = new Rectangle(0, 0, innerWidth, READOUT_HEIGHT, {
       cornerRadius: SENSOR_PANEL_SETTINGS.READOUT_BACKGROUND_CORNER_RADIUS,
@@ -178,8 +264,12 @@ export class SensorPanel extends BiomechanicsArmPanel {
         maxWidth: SENSOR_PANEL_SETTINGS.ZERO_BUTTON_MAX_WIDTH,
       }),
       accessibleName: options.accessibleNames.zero,
-      enabledProperty: connectedProperty,
-      listener: () => channel.zero(),
+      enabledProperty: channel.hasFreshReadingProperty,
+      listener: () => {
+        if (channel.zero()) {
+          announce(a11y.responses.sensorZeroedPatternStringProperty);
+        }
+      },
       xMargin: SENSOR_PANEL_SETTINGS.ZERO_BUTTON_X_MARGIN,
       yMargin: SENSOR_PANEL_SETTINGS.ZERO_BUTTON_Y_MARGIN,
     });
@@ -203,7 +293,7 @@ export class SensorPanel extends BiomechanicsArmPanel {
             fill: options.color,
             maxWidth: innerWidth,
           }),
-          new Text(statusProperty, { font: FONT, fill: statusFillProperty, maxWidth: innerWidth }),
+          statusText,
           new HBox({
             spacing: SENSOR_PANEL_SETTINGS.SPACING,
             children: [
@@ -235,6 +325,6 @@ export class SensorPanel extends BiomechanicsArmPanel {
       { minWidth: options.width, maxWidth: options.width },
     );
 
-    this.controls = [bluetoothButton, usbButton, demoButton, disconnectButton, zeroButton, reverseCheckbox];
+    this.traversalNodes = [statusText, ...connectionButtons, zeroButton, reverseCheckbox];
   }
 }

@@ -26,7 +26,11 @@ type LabScreenOptions = ScreenOptions & {
   tandem: Tandem;
   /** Whether the simulated sensors are offered (Preferences → Simulation). */
   demoModeProperty: TReadOnlyProperty<boolean>;
+  /** Whether the CSV uses decimal commas and semicolons (Preferences → Simulation). */
+  decimalCommaCsvProperty: TReadOnlyProperty<boolean>;
 };
+
+type SelfOptions = Pick<LabScreenOptions, "demoModeProperty" | "decimalCommaCsvProperty">;
 
 export class LabScreen extends Screen<LabModel, LabScreenView> {
   public constructor(options: LabScreenOptions) {
@@ -42,8 +46,9 @@ export class LabScreen extends Screen<LabModel, LabScreenView> {
         new LabScreenView(model, {
           tandem: options.tandem.createTandem("view"),
           demoModeProperty: options.demoModeProperty,
+          decimalCommaCsvProperty: options.decimalCommaCsvProperty,
         }),
-      optionize<LabScreenOptions, { demoModeProperty: TReadOnlyProperty<boolean> }, ScreenOptions>()(
+      optionize<LabScreenOptions, SelfOptions, ScreenOptions>()(
         {
           backgroundColorProperty: BiomechanicsArmColors.backgroundColorProperty,
           createKeyboardHelpNode: () => new LabKeyboardHelpContent(),

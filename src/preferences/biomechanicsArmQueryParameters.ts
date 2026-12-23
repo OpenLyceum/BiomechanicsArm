@@ -29,11 +29,20 @@ const biomechanicsArmQueryParameters = QueryStringMachine.getAll({
     public: true,
   },
 
-  /** Period of the sensors' own samplers, in milliseconds. */
+  /**
+   * Write the CSV with decimal commas and semicolons, for spreadsheets set to a
+   * decimal comma. Also a preference (Preferences → Simulation).
+   */
+  decimalCommaCsv: {
+    type: "flag",
+    public: true,
+  },
+
+  /** Period of the sensors' own samplers, in whole milliseconds. */
   samplePeriod: {
     type: "number",
     defaultValue: DEFAULT_SAMPLE_PERIOD_MS,
-    isValidValue: (value: number) => value >= 5 && value <= 1000,
+    isValidValue: (value: number) => Number.isInteger(value) && value >= 5 && value <= 1000,
     public: true,
   },
 

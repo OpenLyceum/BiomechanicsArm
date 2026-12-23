@@ -30,6 +30,7 @@ function buildSim() {
       name: stringManager.getScreenNames().labStringProperty,
       tandem: Tandem.ROOT.createTandem("labScreen"),
       backgroundColorProperty: BiomechanicsArmColors.backgroundColorProperty,
+      decimalCommaCsvProperty: simPreferences.decimalCommaCsvProperty,
       demoModeProperty: simPreferences.demoModeProperty,
     }),
   ];

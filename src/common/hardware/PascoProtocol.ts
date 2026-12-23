@@ -113,6 +113,11 @@ export function streamAckCommand(sequence: number): number[] {
   return [0, 0, 0, 0, sequence & (STREAM_SEQUENCE_MODULUS - 1)];
 }
 
+/** How many packets were lost between two streamed packets of one service, from their sequence numbers. */
+export function missedPackets(previousSequence: number, sequence: number): number {
+  return (sequence - previousSequence - 1 + 2 * STREAM_SEQUENCE_MODULUS) % STREAM_SEQUENCE_MODULUS;
+}
+
 /** True for a streamed data packet (as opposed to a command reply or an event). */
 export function isStreamPacket(data: Uint8Array): boolean {
   return data.length >= 3 && (data[0] ?? 0xff) < STREAM_SEQUENCE_MODULUS;

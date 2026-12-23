@@ -14,8 +14,10 @@ export class FakeSensorDevice implements TSensorDevice {
   public cancel = false;
   public failWith: string | null = null;
   public periodMs = 0;
+  public deviceId: string | null = "fake-1";
   private onSample: ((value: number) => void) | null = null;
   private readonly disconnectListeners: (() => void)[] = [];
+  private readonly referenceLostListeners: (() => void)[] = [];
 
   public get name(): string | null {
     return this.connected ? "Fake 000-001" : null;
@@ -46,6 +48,17 @@ export class FakeSensorDevice implements TSensorDevice {
 
   public onUnexpectedDisconnect(listener: () => void): void {
     this.disconnectListeners.push(listener);
+  }
+
+  public onReferenceLost(listener: () => void): void {
+    this.referenceLostListeners.push(listener);
+  }
+
+  /** Reports a lost packet, as an accumulating sensor would. */
+  public loseReference(): void {
+    for (const listener of this.referenceLostListeners) {
+      listener();
+    }
   }
 
   /** Sends one sample, as the sensor would. */
